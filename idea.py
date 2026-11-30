@@ -13,16 +13,15 @@ Folder data: env IDEA_DIR, default ~/ideas
 import argparse
 import json
 import os
-import re
 import sys
 from datetime import datetime
 from pathlib import Path
 
+from ideavault.core import render_note, unique_name
+
 ROOT = Path(os.environ.get("IDEA_DIR", Path.home() / "ideas"))
 INBOX = ROOT / "inbox.jsonl"
 OUT = ROOT / "md"
-
-TAG_RE = re.compile(r"(?<!\S)#(\w+)")
 
 
 def add(text: str) -> None:
@@ -41,52 +40,21 @@ def load() -> list[dict]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
-def slugify(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    return slug[:40] or "ide"
-
-
-def to_markdown(entry: dict) -> tuple[str, str]:
-    """Return (nama_file, isi_markdown). Aturan:
-    - baris pertama = judul (tag #xxx dibuang dari judul)
-    - semua #tag di teks masuk ke frontmatter
-    - baris sisanya jadi isi apa adanya
-    """
-    first, *rest = entry["text"].splitlines()
-    tags = sorted(set(TAG_RE.findall(entry["text"])))
-    title = TAG_RE.sub("", first).strip() or "Tanpa judul"
-    created = datetime.fromisoformat(entry["ts"])
-
-    md = (
-        "---\n"
-        f"title: {title}\n"
-        f"created: {created:%Y-%m-%d %H:%M}\n"
-        f"tags: [{', '.join(tags)}]\n"
-        "---\n\n"
-        f"# {title}\n"
-    )
-    body = "\n".join(rest).strip()
-    if body:
-        md += f"\n{body}\n"
-
-    name = f"{created:%Y-%m-%d-%H%M}-{slugify(title)}.md"
-    return name, md
-
-
 def convert() -> None:
     entries = load()
     if not entries:
         print("Inbox kosong.")
         return
     OUT.mkdir(parents=True, exist_ok=True)
+    # nama yang sudah ada di folder, ditambah yang dipakai di proses ini: tidak pernah menimpa
+    taken = {p.name for p in OUT.glob("*.md")}
     for entry in entries:
-        name, md = to_markdown(entry)
+        note = render_note(entry["text"], entry["ts"])
+        name = unique_name(note["name"], taken)
+        taken.add(name)
         path = OUT / name
-        n = 2
-        while path.exists():  # hindari menimpa file
-            path = OUT / f"{path.stem.rstrip('-0123456789')}-{n}.md"
-            n += 1
-        path.write_text(md, encoding="utf-8")
+        with path.open("x", encoding="utf-8", newline="\n") as f:  # "x": gagal bila file sudah ada
+            f.write(note["markdown"])
         print(f"-> {path}")
     INBOX.write_text("", encoding="utf-8")  # inbox dikosongkan setelah sukses
     print(f"{len(entries)} ide dikonversi.")

@@ -20,7 +20,7 @@ $ python idea.py convert
 
 ```markdown
 ---
-title: Ide dua
+title: "Ide dua"
 created: 2026-11-30 13:58
 tags: [tag3]
 ---
@@ -51,24 +51,33 @@ $IDEA_DIR/
 
 ## Conversion rules
 
-- The first line becomes the title; `#tags` are removed from it.
-- Every `#tag` in the text goes into the `tags` frontmatter field.
-- The remaining lines are kept as the body, unchanged.
-- File names follow `YYYY-MM-DD-HHMM-title-slug.md`. An existing file is never overwritten; a numeric suffix is added instead.
+- The first line becomes the title; `#tags` are removed from it. An empty title becomes `Tanpa judul`.
+- The frontmatter title is always quoted (a JSON string, which is valid YAML), so titles with `:`, `"` or `#` stay readable by note apps.
+- Every `#tag` in the text goes into the `tags` frontmatter field, sorted and without duplicates.
+- The remaining lines are kept as the body, unchanged. Windows line endings (`\r\n`) become `\n`.
+- File names follow `YYYY-MM-DD-HHMM-title-slug.md`. An existing file is never overwritten; `-2`, `-3`, … is appended to the whole name instead (`ide-2.md` becomes `ide-2-2.md`).
 
 ## Design decisions
 
 - **Capture and convert are separate steps.** `add` only appends a line to a JSONL file, so capturing stays instant and cannot fail on formatting. All structure is applied later in `convert`.
-- **Rule-based conversion.** The rules are deterministic and testable. `to_markdown()` is a single function, so an LLM step can replace it later without touching the rest.
+- **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide.
+
+## Layout
+
+```
+idea.py              CLI: file I/O only
+ideavault/core.py    conversion rules (pure)
+tests/test_core.py   unit tests
+```
 
 ## Limitations
 
-- Tags must start with `#` and contain only letters, digits and underscores.
+- Tags must start with `#` and contain only letters, digits, underscores and hyphens. A hyphen may not end a tag: `#ai-tool` is `ai-tool`, `#ai-` is `ai`.
 - The inbox is emptied after a successful convert. There is no undo.
 - No search or edit command; edit the generated `.md` files directly.
 
 ## Tests
 
 ```
-python -m unittest test_idea.py
+python -m unittest discover -s tests -v
 ```

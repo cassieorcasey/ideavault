@@ -6,8 +6,9 @@ ideavault is a small Python CLI that captures ideas into a JSONL inbox and conve
 
 ## Layout
 
-- `idea.py`: all application code
-- `test_idea.py`: unit tests (`unittest`)
+- `ideavault/core.py`: pure conversion rules (`render_note`, `unique_name`, `slugify`, `TAG_RE`); no I/O. Also loaded in the browser by cassandra-home through Pyodide.
+- `idea.py`: thin CLI, file I/O only
+- `tests/test_core.py`: unit tests (`unittest`)
 - `README.md`: usage, conversion rules, design decisions, limitations
 
 ## Commands
@@ -16,7 +17,7 @@ ideavault is a small Python CLI that captures ideas into a JSONL inbox and conve
 python idea.py add "your idea #tag"   # capture (or pipe text via stdin)
 python idea.py list                   # show unconverted ideas
 python idea.py convert                # inbox -> markdown files
-python -m unittest test_idea.py       # run tests
+python -m unittest discover -s tests -v   # run tests
 ```
 
 No build step and no dependencies to install.
@@ -26,7 +27,7 @@ No build step and no dependencies to install.
 - Python 3.9 or newer, standard library only.
 - CLI messages, docstrings and comments are in Indonesian. The README is in English.
 - Keep capture and convert separate: `add` only appends a line to `inbox.jsonl`; formatting happens in `convert`.
-- Keep `to_markdown()` deterministic and free of file I/O.
+- Keep `ideavault/core.py` deterministic and free of I/O (no files, no clock).
 - Never overwrite an existing markdown file.
 - When conversion rules change, update the tests and the README.
 
