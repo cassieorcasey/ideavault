@@ -31,9 +31,27 @@ tags: [tag3]
 - poin b #tag3
 ```
 
-## Run
+## Install
 
-Python 3.9 or newer.
+Python 3.9 or newer. No dependencies.
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/cassieorcasey/ideavault.git
+cd ideavault
+python idea.py add "first idea #test"
+```
+
+macOS / Linux:
+
+```bash
+git clone https://github.com/cassieorcasey/ideavault.git
+cd ideavault
+python3 idea.py add "first idea #test"
+```
+
+## Run
 
 ```
 python idea.py add "your idea #tag"   # capture (or pipe text via stdin)

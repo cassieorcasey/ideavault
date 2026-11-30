@@ -31,6 +31,14 @@ No build step and no dependencies to install.
 - Never overwrite an existing markdown file.
 - When conversion rules change, update the tests and the README.
 
+## Deploy dan dampak ke repo lain
+
+`.github/workflows/pages.yml` menjalankan tes lalu menerbitkan `ideavault/__init__.py` dan `ideavault/core.py` ke `https://cassieorcasey.github.io/ideavault/py/ideavault/` setiap push ke `main`. Tool IdeaVault di `cassandra-home` (halaman `/tools/`) memuat berkas itu lewat Pyodide (`CORE_URL`, `CORE_FILES` di `src/tools/ideavault.ts`).
+
+- Mengubah `render_note` atau `unique_name` langsung mengubah perilaku tool di cassandra-home setelah deploy. Jaga bentuk kembaliannya (`name`, `markdown`, `title`, `tags`) atau ubah kedua repo bersamaan.
+- Berkas inti baru harus ditambahkan satu per satu ke baris `cp` di workflow **dan** ke `CORE_FILES` di cassandra-home.
+- Inti tetap bebas I/O dan hanya pustaka standar: Pyodide tidak memasang paket tambahan.
+
 ## Safety
 
 Data defaults to `~/ideas`, which may hold real notes, and `convert` empties the inbox with no undo. When trying the CLI, set `IDEA_DIR` to a temporary folder first.
