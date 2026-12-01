@@ -8,6 +8,7 @@ Pakai:
 
 Folder data: env IDEA_DIR, default ~/ideas
     inbox.jsonl   catatan mentah (satu ide per baris)
+    cabang.txt    opsional: cabang mind map, satu "kode: Nama" per baris
     md/           hasil markdown
 """
 import argparse
@@ -17,7 +18,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from ideavault.core import render_note, unique_name
+from ideavault.core import (
+    DEFAULT_BRANCHES,
+    Branch,
+    parse_branch_list,
+    render_note,
+    unique_name,
+)
 
 ROOT = Path(os.environ.get("IDEA_DIR", Path.home() / "ideas"))
 INBOX = ROOT / "inbox.jsonl"
@@ -40,16 +47,43 @@ def load() -> list[dict]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
+class BranchFileError(Exception):
+    """cabang.txt ada tetapi tidak bisa dipakai."""
+
+
+def load_branches(root: Path) -> tuple[list[Branch], list[str]]:
+    """(cabang, peringatan) dari root/cabang.txt; cabang bawaan bila file tidak ada."""
+    try:
+        content = (root / "cabang.txt").read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return list(DEFAULT_BRANCHES), []
+    except (OSError, UnicodeError) as error:
+        raise BranchFileError(f"cabang.txt tidak bisa dibaca: {error}") from error
+    branches, warnings = parse_branch_list(content)
+    warnings = [f"cabang.txt {w}" for w in warnings]
+    if not branches:
+        reasons = warnings or ["cabang.txt kosong."]
+        raise BranchFileError("\n".join(reasons + ["Tidak ada cabang yang sah di cabang.txt."]))
+    return branches, warnings
+
+
 def convert() -> None:
     entries = load()
     if not entries:
         print("Inbox kosong.")
         return
+    # dimuat sebelum menulis apa pun: convert mengosongkan inbox dan tidak bisa dibatalkan
+    try:
+        branches, warnings = load_branches(ROOT)
+    except BranchFileError as error:
+        sys.exit(f"{error}\nBatal, inbox tidak diubah. Perbaiki atau hapus {ROOT / 'cabang.txt'}.")
+    for warning in warnings:
+        print(f"Peringatan: {warning}", file=sys.stderr)
     OUT.mkdir(parents=True, exist_ok=True)
     # nama yang sudah ada di folder, ditambah yang dipakai di proses ini: tidak pernah menimpa
     taken = {p.name for p in OUT.glob("*.md")}
     for entry in entries:
-        note = render_note(entry["text"], entry["ts"])
+        note = render_note(entry["text"], entry["ts"], branches)
         name = unique_name(note["name"], taken)
         taken.add(name)
         path = OUT / name
