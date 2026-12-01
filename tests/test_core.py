@@ -4,6 +4,7 @@ from ideavault.core import (
     DEFAULT_BRANCHES,
     parse_branch_list,
     parse_branches,
+    read_meta,
     render_note,
     slugify,
     unique_name,
@@ -203,7 +204,8 @@ class BackwardCompatibilityTest(unittest.TestCase):
     def test_golden_plain_note(self):
         self.assertEqual(
             render_note("Judul #x\n- a\n  - b\n\n\nCatatan: y", TS, DEFAULT_BRANCHES)["markdown"],
-            '---\ntitle: "Judul"\ncreated: 2026-11-30 13:58\ntags: [x]\n---\n\n'
+            '---\ntitle: "Judul"\ncreated: 2026-11-30 13:58\ntags: [x]\n'
+            'source: "Judul #x\\n- a\\n  - b\\n\\n\\nCatatan: y"\n---\n\n'
             "# Judul\n\n- a\n  - b\n\n\nCatatan: y\n",
         )
 
@@ -356,6 +358,79 @@ class UniqueNameTest(unittest.TestCase):
 
     def test_unique_name_counts_up(self):
         self.assertEqual(unique_name("a.md", {"a.md", "a-2.md"}), "a-3.md")
+
+
+class SourceTest(unittest.TestCase):
+    def front(self, markdown):
+        return markdown.split("\n---\n", 1)[0].split("\n")
+
+    def test_source_line_follows_tags(self):
+        lines = self.front(render_note("Judul #x\n- a", TS)["markdown"])
+        self.assertEqual(lines[0], "---")
+        self.assertEqual(lines[-2], "tags: [x]")
+        self.assertEqual(lines[-1], 'source: "Judul #x\\n- a"')
+
+    def test_source_keeps_text_unstripped_but_normalizes_line_ends(self):
+        md = render_note("  A\r\nb\rc\n", TS)["markdown"]
+        self.assertIn('source: "  A\\nb\\nc\\n"\n', md)
+
+    def test_source_roundtrips_for_plain_and_mindmap_notes(self):
+        cases = (
+            ("Judul #x\n- a\n  - b\n\n\nCatatan: y", None),
+            ("Aplikasi\nt: konsisten\nl: a\n  b #tag\n?: kapan?\nbebas", DEFAULT_BRANCHES),
+            ('Dia bilang "halo" 🎉\r\nt: x: y\r\n  https://x.id\r\n', DEFAULT_BRANCHES),
+        )
+        for text, branches in cases:
+            with self.subTest(text=text):
+                markdown = render_note(text, TS, branches)["markdown"]
+                meta = read_meta(markdown)
+                self.assertEqual(render_note(meta["source"], meta["created"], branches)["markdown"], markdown)
+
+    def test_source_escapes_line_separators(self):
+        text = "A B C\u0085D\nE"
+        markdown = render_note(text, TS)["markdown"]
+        for raw in (" ", " ", "\u0085"):
+            self.assertNotIn(raw, markdown.split("\n---\n", 1)[0])
+        self.assertIn("\\u2028", markdown)
+        self.assertIn("\\u2029", markdown)
+        self.assertIn("\\u0085", markdown)
+        self.assertEqual(read_meta(markdown)["source"], text)
+
+    def test_source_stays_on_one_line(self):
+        markdown = render_note('A "b"\n\tc\\d\n\x0ce', TS)["markdown"]
+        source_lines = [line for line in self.front(markdown) if line.startswith("source:")]
+        self.assertEqual(len(source_lines), 1)
+        self.assertEqual(len(self.front(markdown)), 5)
+        self.assertEqual(markdown.splitlines()[:5], self.front(markdown))
+
+    def test_read_meta_returns_created_and_source(self):
+        markdown = render_note("Ide\nt: x", TS, DEFAULT_BRANCHES)["markdown"]
+        self.assertEqual(read_meta(markdown), {"created": "2026-11-30T13:58", "source": "Ide\nt: x"})
+
+    def test_read_meta_none_for_old_format_note(self):
+        old = '---\ntitle: "A"\ncreated: 2026-11-30 13:58\ntags: []\n---\n\n# A\n'
+        self.assertIsNone(read_meta(old))
+        self.assertIsNone(read_meta("# A\n\nsource: \"x\"\n"))
+        self.assertIsNone(read_meta('---\ntitle: "A"\nsource: "A"\n---\n'))
+
+    def test_read_meta_none_for_broken_json(self):
+        base = '---\ntitle: "A"\ncreated: 2026-11-30 13:58\ntags: []\nsource: SOURCE\n---\n'
+        for broken in ('"A', "A", "123", "null"):
+            with self.subTest(source=broken):
+                self.assertIsNone(read_meta(base.replace("SOURCE", broken)))
+
+    def test_read_meta_ignores_source_line_in_body(self):
+        old = '---\ntitle: "A"\ncreated: 2026-11-30 13:58\ntags: []\n---\n\n# A\n\nsource: "palsu"\n'
+        self.assertIsNone(read_meta(old))
+        markdown = render_note('Asli\nsource: "palsu"', TS)["markdown"]
+        self.assertEqual(read_meta(markdown)["source"], 'Asli\nsource: "palsu"')
+
+    def test_read_meta_none_without_closing_fence(self):
+        self.assertIsNone(read_meta('---\ncreated: 2026-11-30 13:58\nsource: "A"\n'))
+
+    def test_read_meta_accepts_crlf_file(self):
+        markdown = render_note("Ide\nl: a\n  b", TS, DEFAULT_BRANCHES)["markdown"]
+        self.assertEqual(read_meta(markdown.replace("\n", "\r\n")), read_meta(markdown))
 
 
 if __name__ == "__main__":

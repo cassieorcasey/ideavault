@@ -28,10 +28,55 @@ def slugify(text: str) -> str:
     return slug[:40] or "ide"
 
 
+def _normalize(text: str) -> str:
+    """Akhir baris Windows dan Mac lama menjadi \\n."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+# pemisah baris Unicode yang tidak di-escape json.dumps tetapi memutus baris di YAML
+_LINE_SEPARATORS = {"\u0085": "\\u0085", " ": "\\u2028", " ": "\\u2029"}
+
+
+def _one_line_json(text: str) -> str:
+    """String JSON (= string YAML valid) yang pasti satu baris."""
+    out = json.dumps(text, ensure_ascii=False)
+    for raw, escaped in _LINE_SEPARATORS.items():
+        out = out.replace(raw, escaped)
+    return out
+
+
+CREATED_RE = re.compile(r"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})")
+
+
+def read_meta(markdown: str) -> Optional[Dict[str, str]]:
+    """{"created": "YYYY-MM-DDTHH:MM", "source": teks asli} dari frontmatter di awal catatan.
+
+    None bila tidak ada frontmatter, `created` atau `source` tidak ada, atau JSON
+    `source` rusak. Hanya baris di dalam frontmatter yang dibaca.
+    """
+    lines = _normalize(markdown).split("\n")
+    if lines[0] != "---" or "---" not in lines[1:]:
+        return None
+    fields: Dict[str, str] = {}
+    for line in lines[1 : lines.index("---", 1)]:
+        key, colon, value = line.partition(":")
+        if colon:
+            fields.setdefault(key.strip(), value.strip())
+    created = CREATED_RE.fullmatch(fields.get("created", ""))
+    if not created or "source" not in fields:
+        return None
+    try:
+        source = json.loads(fields["source"])
+    except ValueError:
+        return None
+    if not isinstance(source, str):
+        return None
+    return {"created": f"{created[1]}T{created[2]}", "source": source}
+
+
 def _split(text: str) -> Tuple[str, List[str]]:
     """(judul, baris badan). Akhir baris Windows dan Mac lama dinormalkan."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    first, *rest = text.splitlines() or [""]
+    first, *rest = _normalize(text).splitlines() or [""]
     return TAG_RE.sub("", first).strip() or "Tanpa judul", rest
 
 
@@ -152,7 +197,10 @@ def render_note(
     - kecuali `branches` diberikan dan teksnya mind map (lihat parse_branches):
       isinya satu bagian "## Nama" berisi daftar bertingkat per cabang
     - judul di frontmatter selalu di-quote (string JSON = string YAML yang valid)
+    - teks asli (akhir baris dinormalkan, tanpa strip) disimpan di baris `source`,
+      supaya catatan bisa dirender ulang; baca kembali dengan read_meta
     """
+    text = _normalize(text)
     title, rest = _split(text)
     tags = sorted(set(TAG_RE.findall(text)))
     day, clock = created[:10], created[11:16]
@@ -162,6 +210,7 @@ def render_note(
         f"title: {json.dumps(title, ensure_ascii=False)}\n"
         f"created: {day} {clock}\n"
         f"tags: [{', '.join(tags)}]\n"
+        f"source: {_one_line_json(text)}\n"
         "---\n\n"
         f"# {title}\n"
     )

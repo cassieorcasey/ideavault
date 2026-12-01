@@ -6,7 +6,7 @@ ideavault is a small Python CLI that captures ideas into a JSONL inbox and conve
 
 ## Layout
 
-- `ideavault/core.py`: pure conversion rules (`render_note`, `parse_branches`, `parse_branch_list`, `unique_name`, `slugify`, `TAG_RE`); no I/O. Also loaded in the browser by cassandra-home through Pyodide.
+- `ideavault/core.py`: pure conversion rules (`render_note`, `read_meta`, `parse_branches`, `parse_branch_list`, `unique_name`, `slugify`, `TAG_RE`); no I/O. Also loaded in the browser by cassandra-home through Pyodide.
 - `idea.py`: thin CLI, file I/O only (including `cabang.txt`)
 - `tests/test_core.py`, `tests/test_idea.py`: unit tests (`unittest`)
 - `README.md`: usage, conversion rules, design decisions, limitations
@@ -36,6 +36,7 @@ No build step and no dependencies to install.
 `.github/workflows/pages.yml` menjalankan tes lalu menerbitkan `ideavault/__init__.py` dan `ideavault/core.py` ke `https://cassieorcasey.github.io/ideavault/py/ideavault/` setiap push ke `main`. Tool IdeaVault di `cassandra-home` (halaman `/tools/`) memuat berkas itu lewat Pyodide (`CORE_URL`, `CORE_FILES` di `src/tools/ideavault.ts`).
 
 - Mengubah `render_note` atau `unique_name` langsung mengubah perilaku tool di cassandra-home setelah deploy. Jaga bentuk kembaliannya (`name`, `markdown`, `title`, `tags`) atau ubah kedua repo bersamaan.
+- `render_note` menulis teks asli ide ke baris frontmatter `source` (dibaca lagi oleh `read_meta`), jadi catatan baru dari tool web juga membawa `source`. Render ulang `source` dengan `created` dan cabang yang sama harus menghasilkan berkas yang identik.
 - `branches` di `render_note` opsional: cassandra-home memanggilnya dengan dua argumen, dan tanpa `branches` hasilnya harus tetap catatan polos.
 - Berkas inti baru harus ditambahkan satu per satu ke baris `cp` di workflow **dan** ke `CORE_FILES` di cassandra-home.
 - Inti tetap bebas I/O dan hanya pustaka standar: Pyodide tidak memasang paket tambahan.

@@ -23,6 +23,7 @@ $ python idea.py convert
 title: "Ide dua"
 created: 2026-11-30 13:58
 tags: [tag3]
+source: "Ide dua\n- poin a\n- poin b #tag3"
 ---
 
 # Ide dua
@@ -119,6 +120,7 @@ Rules:
 - The first line becomes the title; `#tags` are removed from it. An empty title becomes `Tanpa judul`.
 - The frontmatter title is always quoted (a JSON string, which is valid YAML), so titles with `:`, `"` or `#` stay readable by note apps.
 - Every `#tag` in the text goes into the `tags` frontmatter field, sorted and without duplicates.
+- The original text is kept in the `source` frontmatter field as a one-line JSON string (line endings become `\n`; the Unicode line separators U+0085, U+2028 and U+2029 are escaped). Rendering `source` again with the same `created` time and branches gives the same file.
 - In a plain note (see Mind map notes) the remaining lines are kept as the body, unchanged. Windows line endings (`\r\n`) become `\n`.
 - File names follow `YYYY-MM-DD-HHMM-title-slug.md`. An existing file is never overwritten; `-2`, `-3`, … is appended to the whole name instead (`ide-2.md` becomes `ide-2-2.md`).
 
