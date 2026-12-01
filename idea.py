@@ -20,9 +20,11 @@ import argparse
 import json
 import os
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Mapping
@@ -131,6 +133,9 @@ def atomic_write(path: Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
+        if path.exists():
+            # mkstemp memberi hak 0600 di POSIX; berkas yang diganti tetap memakai hak lamanya
+            os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -152,6 +157,9 @@ def editor_command(env: Mapping[str, str], os_name: str) -> List[str]:
     return ["notepad"] if os_name == "nt" else ["nano"]
 
 
+QUICK_EXIT = 1.0  # detik; editor yang selesai lebih cepat tanpa perubahan dicurigai tidak menunggu
+
+
 def run_editor(initial: str) -> str:
     """Buka `initial` di editor lewat berkas sementara .txt; kembalikan isi setelah editor ditutup."""
     fd, path = tempfile.mkstemp(prefix="ide-", suffix=".txt")
@@ -160,14 +168,25 @@ def run_editor(initial: str) -> str:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(initial)
         cmd = editor_command(os.environ, os.name)
+        started = time.monotonic()
         try:
             result = subprocess.run(cmd + [path])
         except OSError as error:
             raise RuntimeError(f"Editor '{cmd[0]}' tidak bisa dijalankan ({error}). Atur env VISUAL atau EDITOR.") from error
+        elapsed = time.monotonic() - started
         if result.returncode != 0:
             raise RuntimeError(f"Editor '{cmd[0]}' keluar dengan kode {result.returncode}; tidak ada yang diubah. Periksa env VISUAL atau EDITOR.")
         with open(path, encoding="utf-8-sig") as f:
-            return f.read()
+            text = f.read()
+        if elapsed < QUICK_EXIT and text == initial:
+            # Notepad Windows 11 (dan editor lain) bisa membuka berkas sebagai tab di jendela yang
+            # sudah ada lalu langsung keluar; tanpa ini suntingan yang belum diketik dianggap selesai
+            raise RuntimeError(
+                f"Editor '{cmd[0]}' tertutup dalam {elapsed:.1f} detik tanpa perubahan; mungkin berkas "
+                "terbuka sebagai tab di jendela yang sudah ada (Notepad Windows 11). Tutup jendela editor itu "
+                "lalu coba lagi, atau atur env VISUAL atau EDITOR ke editor yang menunggu sampai ditutup."
+            )
+        return text
     finally:
         try:
             os.remove(path)

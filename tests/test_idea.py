@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -154,6 +155,23 @@ class AtomicWriteTest(TempDirTest):
         self.assertEqual(path.read_text(encoding="utf-8"), "lama")
         self.assertEqual(sorted(os.listdir(self.root)), ["a.md"])
 
+    def test_atomic_write_copies_mode_of_existing_file(self):
+        path = self.root / "a.md"
+        path.write_text("lama", encoding="utf-8")
+        mode = stat.S_IMODE(path.stat().st_mode)
+        with mock.patch.object(idea.os, "chmod", wraps=os.chmod) as chmod:
+            idea.atomic_write(path, "baru")
+        self.assertEqual(chmod.call_count, 1)
+        self.assertEqual(chmod.call_args.args[1], mode)
+
+    @unittest.skipUnless(os.name == "posix", "hak akses POSIX")
+    def test_atomic_write_keeps_permissions_on_posix(self):
+        path = self.root / "a.md"
+        path.write_text("lama", encoding="utf-8")
+        os.chmod(path, 0o644)
+        idea.atomic_write(path, "baru")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+
 
 class EditorCommandTest(unittest.TestCase):
     def test_visual_beats_editor(self):
@@ -204,6 +222,25 @@ class RunEditorTest(unittest.TestCase):
         self.assertEqual(self.seen[0][:2], ["fake-editor", "--wait"])
         self.assertTrue(self.seen[0][-1].endswith(".txt"))
         self.assertEqual(self.seen_text, "lama")
+
+    def quick(self):
+        """Editor selesai 0,3 detik setelah dibuka."""
+        return mock.patch.object(idea.time, "monotonic", side_effect=[100.0, 100.3])
+
+    def test_run_editor_quick_exit_without_change_raises(self):
+        # Notepad Windows 11 bisa membuka berkas sebagai tab di jendela lain lalu langsung keluar
+        with self.fake_run(), self.quick():
+            with self.assertRaisesRegex(RuntimeError, "tab"):
+                idea.run_editor("lama")
+        self.assertFalse(Path(self.seen[0][-1]).exists())
+
+    def test_run_editor_quick_exit_with_change_is_fine(self):
+        with self.fake_run(write="baru"), self.quick():
+            self.assertEqual(idea.run_editor("lama"), "baru")
+
+    def test_run_editor_slow_exit_without_change_is_fine(self):
+        with self.fake_run(), mock.patch.object(idea.time, "monotonic", side_effect=[100.0, 105.0]):
+            self.assertEqual(idea.run_editor("lama"), "lama")
 
     def test_run_editor_drops_bom(self):
         with self.fake_run(write="\ufeffbaru"):

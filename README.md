@@ -68,6 +68,7 @@ python idea.py edit 2026-11-30-rapat  # edit a note by (part of) its file name
 - A number edits that idea in the inbox, as numbered by `list`. Anything else picks a note in `md/`: the exact file name, with or without `.md`, or a part of it that matches one note only. A year alone such as `2026` is a number, so use a part with a hyphen (`2026-11-30`).
 - A note is edited through its original text (the `source` frontmatter field) and rendered again with the current branches. Its file name and `created` time stay the same, even when the title changes.
 - Nothing is written when the editor fails, the text is empty or unchanged, or `cabang.txt` cannot be used (checked before the editor opens).
+- If the editor closes within a second without changes, `edit` stops with a message. Windows 11 Notepad does this when it opens the file as a tab in a window that is already open: close that window first, or set `EDITOR` to an editor that waits.
 - If the note file was changed by hand, or `cabang.txt` changed since, `edit` asks before replacing it. A file saved with Windows line endings does not count as changed.
 
 Data lives in `~/ideas` by default. Set `IDEA_DIR` to use another folder.
