@@ -360,6 +360,100 @@ class UniqueNameTest(unittest.TestCase):
         self.assertEqual(unique_name("a.md", {"a.md", "a-2.md"}), "a-3.md")
 
 
+class HeadingBranchesTest(unittest.TestCase):
+    EXAMPLE = (
+        "Rencana blog\n"
+        "## Masalah\n"
+        "pembaca sepi\n"
+        "## Solusi\n"
+        "tulis rutin\n"
+        "  tiap Senin\n"
+        "## Pertanyaan\n"
+        "topik apa dulu"
+    )
+
+    def test_markdown_exact(self):
+        self.assertEqual(
+            body(self.EXAMPLE),
+            "# Rencana blog\n\n"
+            "## Masalah\n\n- pembaca sepi\n\n"
+            "## Solusi\n\n- tulis rutin\n  - tiap Senin\n\n"
+            "## Pertanyaan\n\n- topik apa dulu\n",
+        )
+
+    def test_is_mindmap_without_codes(self):
+        self.assertTrue(parse_branches(self.EXAMPLE, DEFAULT_BRANCHES)["mindmap"])
+
+    def test_heading_section_has_no_code(self):
+        tree = parse_branches(self.EXAMPLE, DEFAULT_BRANCHES)
+        self.assertEqual([s["code"] for s in tree["sections"]], [None, None, None])
+
+    def test_lines_before_first_heading_go_to_other(self):
+        self.assertEqual(
+            sections("Ide\nawal\n  anak\n## A\nx"),
+            {"A": [node("x")], "Lain-lain": [node("awal", node("anak"))]},
+        )
+
+    def test_global_codes_are_plain_text(self):
+        self.assertEqual(
+            sections("Ide\nt: tujuan\n## A\nl: langkah"),
+            {"A": [node("l: langkah")], "Lain-lain": [node("t: tujuan")]},
+        )
+
+    def test_list_markers_are_dropped(self):
+        self.assertEqual(sections("Ide\n## A\n- satu\n  * dua"), {"A": [node("satu", node("dua"))]})
+
+    def test_not_markers(self):
+        for line in ("### A", "#tag", "##", "##   ", "  ## A", "##A"):
+            with self.subTest(line=line):
+                self.assertFalse(parse_branches(f"Ide\n{line}\nx", DEFAULT_BRANCHES)["mindmap"])
+
+    def test_single_space_indent_still_marks(self):
+        self.assertEqual(sections("Ide\n ## A\nx"), {"A": [node("x")]})
+
+    def test_name_is_stripped(self):
+        self.assertEqual(sections("Ide\n##   A b  \nx"), {"A b": [node("x")]})
+
+    def test_duplicate_names_merge_case_insensitively(self):
+        self.assertEqual(
+            sections("Ide\n## A\nx\n## B\ny\n## a\nz"),
+            {"A": [node("x"), node("z")], "B": [node("y")]},
+        )
+        names = [s["name"] for s in parse_branches("Ide\n## A\nx\n## B\ny\n## a\nz", DEFAULT_BRANCHES)["sections"]]
+        self.assertEqual(names, ["A", "B"])
+
+    def test_empty_heading_is_not_rendered(self):
+        self.assertEqual(sections("Ide\n## Kosong\n## A\nx"), {"A": [node("x")]})
+
+    def test_other_comes_last(self):
+        names = [s["name"] for s in parse_branches("Ide\nawal\n## A\nx", DEFAULT_BRANCHES)["sections"]]
+        self.assertEqual(names, ["A", "Lain-lain"])
+
+    def test_heading_named_other_merges_with_other(self):
+        self.assertEqual(sections("Ide\nawal\n## Lain-lain\nx"), {"Lain-lain": [node("awal"), node("x")]})
+
+    def test_tags_in_heading_are_collected(self):
+        note = render_note("Ide\n## A #riset\nx", TS, DEFAULT_BRANCHES)
+        self.assertEqual(note["tags"], ["riset"])
+        self.assertIn("## A #riset\n", note["markdown"])
+
+    def test_crlf(self):
+        self.assertEqual(sections("Ide\r\n## A\r\nx"), {"A": [node("x")]})
+
+    def test_without_branches_stays_plain(self):
+        self.assertEqual(body("Ide\n## A\nx", None), "# Ide\n\n## A\nx\n")
+
+    def test_independent_of_branch_list(self):
+        self.assertEqual(body(self.EXAMPLE), body(self.EXAMPLE, [("x", "Lain")]))
+
+    def test_headings_without_content_stay_plain(self):
+        self.assertFalse(parse_branches("Ide\n## A\n\n## B", DEFAULT_BRANCHES)["mindmap"])
+        self.assertEqual(body("Ide\n## A\n\n## B"), "# Ide\n\n## A\n\n## B\n")
+
+    def test_heading_in_title_line_is_not_a_marker(self):
+        self.assertFalse(parse_branches("## Judul\nx", DEFAULT_BRANCHES)["mindmap"])
+
+
 class SourceTest(unittest.TestCase):
     def front(self, markdown):
         return markdown.split("\n---\n", 1)[0].split("\n")

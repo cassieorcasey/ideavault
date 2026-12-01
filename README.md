@@ -118,13 +118,53 @@ Without `cabang.txt` the branches are `t: Tujuan`, `l: Langkah` and `?: Pertanya
 
 Rules:
 
-- A note becomes a mind map only if at least one unindented line after the title starts with a listed code. Every other note is converted as a plain note.
+- A note becomes a mind map only if at least one unindented line after the title starts with a listed code, or is a `## Name` marker (see below). Every other note is converted as a plain note.
 - A code is the text before the first colon, without spaces, case-insensitive. A colon followed by `//` is never a code, so URLs stay intact.
 - An unindented line without a listed code goes, unchanged, to a final `Lain-lain` section.
 - A line indented by 2 or more spaces (a tab counts as 2) is a child of the nearest line above that is indented less. A listed code on it is removed; it stays under its parent.
 - A code with no text adds no item; the indented lines below it move up one level.
 - Blank lines are ignored, and a leading `-`, `*` or `+` list marker is dropped.
 - Branches that share a name are merged into one section.
+
+### Branches written in the note
+
+A note can name its own branches with `## Name` lines instead of codes:
+
+```
+Rencana blog
+## Masalah
+pembaca sepi
+## Solusi
+tulis rutin
+  tiap Senin
+## Pertanyaan
+topik apa dulu
+```
+
+becomes
+
+```markdown
+# Rencana blog
+
+## Masalah
+
+- pembaca sepi
+
+## Solusi
+
+- tulis rutin
+  - tiap Senin
+
+## Pertanyaan
+
+- topik apa dulu
+```
+
+- A marker is an unindented line of exactly `##`, a space and a name. `###`, `#tag`, an indented `  ## Name` and `##` without a name are ordinary text.
+- Every line after `## Name`, indented or not, belongs to that branch until the next marker. Lines before the first marker go to `Lain-lain`.
+- Once a note has a marker, the codes from `cabang.txt` do not apply to it: `t: x` stays as text. The note does not depend on `cabang.txt`, so `edit` gives the same result after `cabang.txt` changes.
+- Markers whose names differ only in case are merged; a marker with no lines below it adds no section. A note whose markers are all empty stays a plain note, so nothing you typed disappears.
+- Like codes, markers only apply when branches are passed to `render_note` (the CLI and the web tool always do). An idea written before this feature that already has `## ` lines becomes a mind map the next time you `edit` it; `edit` asks before replacing it.
 
 ## Conversion rules
 
@@ -139,6 +179,7 @@ Rules:
 
 - **Capture and convert are separate steps.** `add` only appends a line to a JSONL file, so capturing stays instant and cannot fail on formatting. All structure is applied later in `convert`.
 - **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `read_meta()`, `parse_branches()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide, so notes downloaded from the web tool can be edited with `edit` too.
+- **Per-note branches live in the text, not in a declaration.** `## Name` reads like the markdown it produces, needs nothing to remember or configure, and keeps the note self-contained. When a note has markers its codes are ignored, so one note never mixes two sets of branches.
 - **`edit` is the only command that overwrites a note.** It writes to a temporary file in the same folder and then replaces the note, so a crash leaves the old file intact. `convert` never overwrites.
 
 ## Layout

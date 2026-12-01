@@ -385,6 +385,14 @@ class EditNoteTest(NoteFilesTest):
         body = self.path.read_text(encoding="utf-8").split("---\n\n", 1)[1]
         self.assertEqual(body, "# Aplikasi kebiasaan\n\n## Biaya\n\n- gratis\n\n## Tujuan\n\n- konsisten\n")
 
+    def test_edit_heading_note_ignores_cabang_txt_change(self):
+        text = "Rencana kebiasaan\n## Masalah\nlupa\n## Solusi\npengingat"
+        self.path.write_text(render_note(text, TS, DEFAULT_BRANCHES)["markdown"], encoding="utf-8", newline="\n")
+        self.write_branches("x: Lain\n")
+        self.assertTrue(self.edit_note(text + "\n  tiap pagi"))  # tidak bertanya "diubah manual"
+        body = self.path.read_text(encoding="utf-8").split("---\n\n", 1)[1]
+        self.assertEqual(body, "# Rencana kebiasaan\n\n## Masalah\n\n- lupa\n\n## Solusi\n\n- pengingat\n  - tiap pagi\n")
+
     def test_edit_note_without_source_raises_valueerror(self):
         old = self.write_note("Lama", name="2026-01-01-0000-lama.md")
         old.write_text('---\ntitle: "Lama"\ncreated: 2026-01-01 00:00\ntags: []\n---\n\n# Lama\n', encoding="utf-8")

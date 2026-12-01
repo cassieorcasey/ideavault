@@ -41,6 +41,7 @@ No build step and no dependencies to install.
 - Mengubah `render_note` atau `unique_name` langsung mengubah perilaku tool di cassandra-home setelah deploy. Jaga bentuk kembaliannya (`name`, `markdown`, `title`, `tags`) atau ubah kedua repo bersamaan.
 - `render_note` menulis teks asli ide ke baris frontmatter `source` (dibaca lagi oleh `read_meta`), jadi catatan baru dari tool web juga membawa `source`. Render ulang `source` dengan `created` dan cabang yang sama harus menghasilkan berkas yang identik.
 - `branches` di `render_note` opsional: cassandra-home memanggilnya dengan dua argumen, dan tanpa `branches` hasilnya harus tetap catatan polos.
+- `parse_branches` juga mengenali cabang yang ditulis di badan (`## Nama`); catatan seperti itu tidak memakai daftar cabang, jadi render ulangnya sama di CLI dan web. Bentuk kembalian tidak berubah (bagian dari `##` punya `code` None).
 - Berkas inti baru harus ditambahkan satu per satu ke baris `cp` di workflow **dan** ke `CORE_FILES` di cassandra-home.
 - Inti tetap bebas I/O dan hanya pustaka standar: Pyodide tidak memasang paket tambahan.
 

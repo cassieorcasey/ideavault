@@ -20,6 +20,7 @@ OTHER_NAME = "Lain-lain"
 
 # "//" sesudah titik dua berarti URL, bukan kode
 CODE_RE = re.compile(r"([^\s:]+):(?!//)(.*)")
+HEADING_RE = re.compile(r"##\s+(\S.*)")  # cabang di badan: "## Nama"
 MARKER_RE = re.compile(r"^[-*+](?:\s+|$)")  # penanda daftar markdown di awal teks
 
 
@@ -123,6 +124,10 @@ def parse_branches(text: str, branches: Sequence[Branch]) -> Dict:
     - baris menjorok (tab = 2 spasi) jadi anak baris sebelumnya yang lebih kiri;
       kode terdaftar di depannya dibuang
     - baris tanpa teks tidak jadi simpul, anaknya naik satu tingkat
+    - bila ada baris tak menjorok "## Nama", catatan memakai cabang dari badan:
+      kode global tidak berlaku, baris sesudah "## Nama" masuk cabang itu sampai
+      "## " berikutnya, baris sebelum "##" pertama masuk "Lain-lain"; nama kembar
+      (tak peka huruf) digabung
     """
     title, lines = _split(text)
 
@@ -136,9 +141,22 @@ def parse_branches(text: str, branches: Sequence[Branch]) -> Dict:
             sections.append(by_name[name])
         return by_name[name]
 
-    for code, name in branches:
-        by_code.setdefault(code.casefold(), section_for(code, name))
+    def width_of(line: str) -> int:
+        indent = line[: len(line) - len(line.lstrip(" \t"))]
+        return len(indent.replace("\t", "  "))
+
+    def heading(line: str) -> Optional[str]:
+        found = HEADING_RE.fullmatch(line.strip()) if width_of(line) < 2 else None
+        return found[1].strip() if found else None
+
+    # cabang ditulis di badan (## Nama) menggantikan kode global untuk catatan ini
+    headed = any(heading(line) for line in lines)
+    if not headed:
+        for code, name in branches:
+            by_code.setdefault(code.casefold(), section_for(code, name))
     other = section_for(None, OTHER_NAME)
+    by_heading: Dict[str, Dict] = {OTHER_NAME.casefold(): other}
+    current = other
 
     def match_code(line: str) -> Optional[Tuple[Dict, str]]:
         found = CODE_RE.fullmatch(line)
@@ -146,18 +164,25 @@ def parse_branches(text: str, branches: Sequence[Branch]) -> Dict:
             return by_code[found[1].casefold()], found[2].strip()
         return None
 
-    mindmap = False
+    mindmap = headed
     stack: List[Tuple[int, List[Dict]]] = []  # (indentasi, tempat anak baris itu)
     for line in lines:
         content = line.strip()
         if not content:
             continue
-        indent = line[: len(line) - len(line.lstrip(" \t"))]
-        width = len(indent.replace("\t", "  "))
+        width = width_of(line)
+        name = heading(line) if headed else None
+        if name:
+            key = name.casefold()
+            if key not in by_heading:
+                by_heading[key] = {"code": None, "name": name, "nodes": []}
+                sections.insert(len(sections) - 1, by_heading[key])  # Lain-lain tetap terakhir
+            current, stack = by_heading[key], []
+            continue
         if width < 2:
             found = match_code(content)
             mindmap = mindmap or found is not None
-            section, content = found or (other, content)
+            section, content = found or (current, content)
             width, stack, parent = 0, [], section["nodes"]
         else:
             content = MARKER_RE.sub("", content)
@@ -166,7 +191,7 @@ def parse_branches(text: str, branches: Sequence[Branch]) -> Dict:
                 content = found[1]
             while stack and stack[-1][0] >= width:
                 stack.pop()
-            parent = stack[-1][1] if stack else other["nodes"]
+            parent = stack[-1][1] if stack else current["nodes"]
         content = MARKER_RE.sub("", content)
         if content:
             node = {"text": content, "children": []}
@@ -174,6 +199,8 @@ def parse_branches(text: str, branches: Sequence[Branch]) -> Dict:
             parent = node["children"]
         stack.append((width, parent))
 
+    if headed:  # "##" tanpa isi apa pun: tetap catatan polos agar teksnya tidak hilang
+        mindmap = any(s["nodes"] for s in sections)
     return {"idea": title, "mindmap": mindmap, "sections": [s for s in sections if s["nodes"]]}
 
 
