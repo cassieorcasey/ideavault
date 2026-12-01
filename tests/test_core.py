@@ -1,8 +1,6 @@
 import unittest
 
 from ideavault.core import (
-    DEFAULT_BRANCHES,
-    parse_branch_list,
     parse_branches,
     read_meta,
     render_note,
@@ -17,280 +15,185 @@ def node(text, *children):
     return {"text": text, "children": list(children)}
 
 
-def sections(text, branches=DEFAULT_BRANCHES):
+def sections(text):
     """{nama bagian: simpul} dari tree, untuk perbandingan ringkas."""
-    return {s["name"]: s["nodes"] for s in parse_branches(text, branches)["sections"]}
+    return {s["name"]: s["nodes"] for s in parse_branches(text)["sections"]}
 
 
-def body(text, branches=DEFAULT_BRANCHES):
+def body(text):
     """Markdown setelah frontmatter."""
-    return render_note(text, TS, branches)["markdown"].split("---\n\n", 1)[1]
+    return render_note(text, TS)["markdown"].split("---\n\n", 1)[1]
 
 
-class ColonAndUrlTest(unittest.TestCase):
-    def test_second_colon_stays_in_text(self):
-        self.assertEqual(sections("A\nl: rapat: jam 3"), {"Langkah": [node("rapat: jam 3")]})
+class HeadingBranchesTest(unittest.TestCase):
+    EXAMPLE = (
+        "Rencana blog\n"
+        "## Masalah\n"
+        "pembaca sepi\n"
+        "## Solusi\n"
+        "tulis rutin\n"
+        "  tiap Senin\n"
+        "## Pertanyaan\n"
+        "topik apa dulu"
+    )
 
-    def test_url_after_code(self):
-        self.assertEqual(sections("A\nl: https://x.id/a:b"), {"Langkah": [node("https://x.id/a:b")]})
-
-    def test_bare_url_is_never_a_code(self):
-        text = "A\nt: x\n  https://x.id\nhttp://y.id"
-        expected = {
-            "Tujuan": [node("x", node("https://x.id"))],
-            "Lain-lain": [node("http://y.id")],
-        }
-        self.assertEqual(sections(text), expected)
-        branches = [("t", "Tujuan"), ("https", "Web"), ("http", "Web")]
-        self.assertEqual(sections(text, branches), expected)
-
-    def test_unknown_code_on_indented_line_is_kept(self):
-        self.assertEqual(sections("A\nt: x\n  Contoh: abc"), {"Tujuan": [node("x", node("Contoh: abc"))]})
-
-    def test_known_code_on_indented_line_is_dropped_and_stays_under_parent(self):
-        self.assertEqual(sections("A\nt: x\n  l: y\n  T:z"), {"Tujuan": [node("x", node("y"), node("z"))]})
-
-
-class CodeMatchingTest(unittest.TestCase):
-    def test_case_insensitive_and_no_space_needed(self):
+    def test_markdown_exact(self):
         self.assertEqual(
-            sections("A\nT:satu\nL: dua"),
-            {"Tujuan": [node("satu")], "Langkah": [node("dua")]},
+            body(self.EXAMPLE),
+            "# Rencana blog\n\n"
+            "## Masalah\n\n- pembaca sepi\n\n"
+            "## Solusi\n\n- tulis rutin\n  - tiap Senin\n\n"
+            "## Pertanyaan\n\n- topik apa dulu\n",
         )
 
-    def test_question_mark_code(self):
-        self.assertEqual(sections("A\n?: jadi?"), {"Pertanyaan terbuka": [node("jadi?")]})
-
-    def test_unknown_code_goes_to_other_verbatim(self):
-        self.assertEqual(sections("A\nt: x\nz: y"), {"Tujuan": [node("x")], "Lain-lain": [node("z: y")]})
-
-    def test_space_before_colon_is_not_a_code(self):
-        self.assertFalse(parse_branches("A\nt : x", DEFAULT_BRANCHES)["mindmap"])
-
-
-class BranchListTest(unittest.TestCase):
-    def test_parses_in_order(self):
+    def test_exact_tree(self):
         self.assertEqual(
-            parse_branch_list("b: Biaya\n\n t :  Tujuan: utama \r\n"),
-            ([("b", "Biaya"), ("t", "Tujuan: utama")], []),
+            parse_branches("Ide #x\n## A\na\n  b"),
+            {"idea": "Ide", "mindmap": True, "sections": [{"name": "A", "nodes": [node("a", node("b"))]}]},
         )
 
-    def test_empty_content(self):
-        self.assertEqual(parse_branch_list(""), ([], []))
-        self.assertEqual(parse_branch_list("  \n\n"), ([], []))
-
-    def test_bom_is_dropped(self):
-        self.assertEqual(parse_branch_list("\ufefft: Tujuan")[0], [("t", "Tujuan")])
-
-    def test_broken_lines_are_reported_with_line_numbers(self):
-        branches, warnings = parse_branch_list("tanpa titik dua\n: Nama\ndua kata: N\nx:\nt: Tujuan")
-        self.assertEqual(branches, [("t", "Tujuan")])
-        self.assertEqual(len(warnings), 4)
-        for number, warning in enumerate(warnings, 1):
-            self.assertIn(f"baris {number} ", warning)
-
-    def test_duplicate_code_first_wins(self):
-        branches, warnings = parse_branch_list("t: Satu\nT: Dua")
-        self.assertEqual(branches, [("t", "Satu")])
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("baris 2", warnings[0])
-        self.assertIn("baris 1", warnings[0])
-
-    def test_duplicate_code_in_argument_first_wins(self):
-        self.assertEqual(sections("A\nt: x", [("t", "Satu"), ("T", "Dua")]), {"Satu": [node("x")]})
-
-    def test_section_order_follows_branch_list(self):
-        tree = parse_branches("A\nz: ?\nt: satu\nl: dua", [("l", "Langkah"), ("t", "Tujuan")])
-        self.assertEqual([s["name"] for s in tree["sections"]], ["Langkah", "Tujuan", "Lain-lain"])
-
-    def test_same_name_is_merged(self):
-        tree = parse_branches("A\nb: dua\na: satu", [("a", "Sama"), ("b", "Sama")])
+    def test_lines_before_first_heading_go_to_other(self):
         self.assertEqual(
-            tree["sections"],
-            [{"code": "a", "name": "Sama", "nodes": [node("dua"), node("satu")]}],
+            sections("Ide\nawal\n  anak\n## A\nx"),
+            {"A": [node("x")], "Lain-lain": [node("awal", node("anak"))]},
         )
 
-    def test_user_branch_named_other_collects_unknown_lines(self):
-        tree = parse_branches("A\nbebas\nx: satu\nt: dua", [("x", "Lain-lain"), ("t", "Tujuan")])
+    def test_former_codes_are_plain_text(self):
         self.assertEqual(
-            tree["sections"],
-            [
-                {"code": "x", "name": "Lain-lain", "nodes": [node("bebas"), node("satu")]},
-                {"code": "t", "name": "Tujuan", "nodes": [node("dua")]},
-            ],
+            sections("Ide\nt: tujuan\n## A\nl: langkah\n  ?: tanya"),
+            {"A": [node("l: langkah", node("?: tanya"))], "Lain-lain": [node("t: tujuan")]},
         )
 
-
-class IndentTest(unittest.TestCase):
-    def test_tab_counts_as_two_spaces(self):
+    def test_list_markers_are_dropped(self):
         self.assertEqual(
-            sections("A\nt: x\n\ty\n  z"),
-            {"Tujuan": [node("x", node("y"), node("z"))]},
+            sections("Ide\n## A\n- satu\n  * dua\n  + tiga\n-5 derajat"),
+            {"A": [node("satu", node("dua"), node("tiga")), node("-5 derajat")]},
         )
 
-    def test_jump_is_one_level(self):
-        self.assertIn("- x\n  - y\n", body("A\nt: x\n    y"))
+    def test_not_markers(self):
+        for line in ("### A", "#tag", "##", "##   ", "  ## A", "\t## A", "##A"):
+            with self.subTest(line=line):
+                self.assertFalse(parse_branches(f"Ide\n{line}\nx")["mindmap"])
 
-    def test_dedent_to_middle_level(self):
-        self.assertEqual(
-            sections("A\nt: a\n    b\n  c\n    d"),
-            {"Tujuan": [node("a", node("b"), node("c", node("d")))]},
-        )
+    def test_single_space_indent_still_marks(self):
+        self.assertEqual(sections("Ide\n ## A\nx"), {"A": [node("x")]})
 
-    def test_one_extra_space_nests(self):
-        self.assertEqual(sections("A\nt: a\n  b\n   c"), {"Tujuan": [node("a", node("b", node("c")))]})
+    def test_name_is_stripped(self):
+        self.assertEqual(sections("Ide\n##   A b  \nx"), {"A b": [node("x")]})
 
-    def test_single_space_is_top_level(self):
-        self.assertEqual(
-            sections("A\nt: a\n b\n l: c"),
-            {"Tujuan": [node("a")], "Langkah": [node("c")], "Lain-lain": [node("b")]},
-        )
+    def test_duplicate_names_merge_case_insensitively(self):
+        text = "Ide\n## A\nx\n## B\ny\n## a\nz"
+        self.assertEqual(sections(text), {"A": [node("x"), node("z")], "B": [node("y")]})
+        self.assertEqual([s["name"] for s in parse_branches(text)["sections"]], ["A", "B"])
 
-    def test_blank_lines_do_not_break_the_tree(self):
-        self.assertEqual(sections("A\nt: a\n\n   \n  b"), {"Tujuan": [node("a", node("b"))]})
+    def test_empty_heading_is_not_rendered(self):
+        self.assertEqual(sections("Ide\n## Kosong\n## A\nx"), {"A": [node("x")]})
 
-    def test_orphan_indented_lines_go_to_other(self):
-        self.assertEqual(
-            sections("A\n    a\n      b\n  c\nt: d"),
-            {"Tujuan": [node("d")], "Lain-lain": [node("a", node("b")), node("c")]},
-        )
+    def test_other_comes_last(self):
+        self.assertEqual([s["name"] for s in parse_branches("Ide\nawal\n## A\nx")["sections"]], ["A", "Lain-lain"])
 
-    def test_empty_coded_line_hoists_its_children(self):
-        self.assertEqual(
-            sections("A\nl:\n  a\n    b\n  c"),
-            {"Langkah": [node("a", node("b")), node("c")]},
-        )
+    def test_heading_named_other_merges_with_other(self):
+        self.assertEqual(sections("Ide\nawal\n## Lain-lain\nx"), {"Lain-lain": [node("awal"), node("x")]})
 
-    def test_empty_indented_node_hoists_its_children(self):
-        self.assertEqual(sections("A\nt: a\n  l:\n    b"), {"Tujuan": [node("a", node("b"))]})
+    def test_tags_stay_in_text_and_go_to_frontmatter(self):
+        note = render_note("Ide #a\n## A #riset\nx #b\n#c", TS)
+        self.assertEqual(note["tags"], ["a", "b", "c", "riset"])
+        self.assertIn("## A #riset\n\n- x #b\n- #c\n", note["markdown"])
 
-    def test_uncoded_top_level_line_keeps_children(self):
-        self.assertEqual(
-            sections("A\nt: a\nbebas\n  anak"),
-            {"Tujuan": [node("a")], "Lain-lain": [node("bebas", node("anak"))]},
-        )
+    def test_crlf(self):
+        self.assertEqual(body("A\r\n## T\r\nx\r\n  y\r\n"), "# A\n\n## T\n\n- x\n  - y\n")
 
+    def test_headings_without_content_stay_plain(self):
+        self.assertFalse(parse_branches("Ide\n## A\n\n## B")["mindmap"])
+        self.assertEqual(body("Ide\n## A\n\n## B"), "# Ide\n\n## A\n\n## B\n")
 
-class MindMapTitleTest(unittest.TestCase):
+    def test_heading_in_title_line_is_not_a_marker(self):
+        self.assertFalse(parse_branches("## Judul\nx")["mindmap"])
+
     def test_special_titles_are_quoted(self):
         cases = {
             "Fix: bug": '"Fix: bug"',
             'Bilang "halo"': '"Bilang \\"halo\\""',
             "# pagar": '"# pagar"',
             "[kurung]": '"[kurung]"',
-            "{kurawal}": '"{kurawal}"',
-            "*bintang": '"*bintang"',
-            "&dan": '"&dan"',
             "- strip": '"- strip"',
         }
         for title, quoted in cases.items():
             with self.subTest(title=title):
-                md = render_note(f"{title}\nt: x", TS, DEFAULT_BRANCHES)["markdown"]
+                md = render_note(f"{title}\n## T\nx", TS)["markdown"]
                 self.assertIn(f"title: {quoted}\n", md)
-                self.assertIn(f"# {title}\n\n## Tujuan\n", md)
+                self.assertIn(f"# {title}\n\n## T\n", md)
+
+    def test_result_keys_are_unchanged(self):
+        note = render_note("A #y\n## T\nx", TS)
+        self.assertEqual(set(note), {"name", "markdown", "title", "tags"})
+        self.assertEqual(note["name"], "2026-11-30-1358-a.md")
 
 
-class BackwardCompatibilityTest(unittest.TestCase):
+class IndentTest(unittest.TestCase):
+    def test_tab_counts_as_two_spaces(self):
+        self.assertEqual(sections("A\n## T\nx\n\ty\n  z"), {"T": [node("x", node("y"), node("z"))]})
+
+    def test_jump_is_one_level(self):
+        self.assertIn("- x\n  - y\n", body("A\n## T\nx\n    y"))
+
+    def test_three_levels(self):
+        self.assertIn("- a\n  - b\n    - c\n      - d\n", body("A\n## T\na\n  b\n    c\n      d"))
+
+    def test_dedent_to_middle_level(self):
+        self.assertEqual(sections("A\n## T\na\n    b\n  c\n    d"), {"T": [node("a", node("b"), node("c", node("d")))]})
+
+    def test_one_extra_space_nests(self):
+        self.assertEqual(sections("A\n## T\na\n  b\n   c"), {"T": [node("a", node("b", node("c")))]})
+
+    def test_single_space_is_top_level(self):
+        self.assertEqual(sections("A\n## T\na\n b"), {"T": [node("a"), node("b")]})
+
+    def test_blank_lines_do_not_break_the_tree(self):
+        self.assertEqual(sections("A\n## T\na\n\n   \n  b"), {"T": [node("a", node("b"))]})
+
+    def test_orphan_indented_lines_join_the_branch(self):
+        self.assertEqual(sections("A\n## T\n    a\n      b\n  c"), {"T": [node("a", node("b")), node("c")]})
+
+    def test_empty_marker_line_hoists_its_children(self):
+        self.assertEqual(sections("A\n## T\n-\n  a\n    b"), {"T": [node("a", node("b"))]})
+
+    def test_heading_resets_nesting(self):
+        self.assertEqual(sections("A\n## T\na\n## U\n  b"), {"T": [node("a")], "U": [node("b")]})
+
+
+class PlainNoteTest(unittest.TestCase):
     PLAIN = (
         "Judul\n- a\n  - b",
         "Judul\n  - a\n    - b",
         "Judul\nCatatan: beli susu\nhttps://x.id/a#b",
         "Judul\n\n- a\n\n\n- b  \n",
-        "Judul\n  t: menjorok saja\n- t: berpenanda",
+        "Judul\nt: dulu kode\nl: sekarang teks",
         "t: bukan kode",
         "Judul",
     )
 
     def test_golden_plain_note(self):
         self.assertEqual(
-            render_note("Judul #x\n- a\n  - b\n\n\nCatatan: y", TS, DEFAULT_BRANCHES)["markdown"],
+            render_note("Judul #x\n- a\n  - b\n\n\nCatatan: y", TS)["markdown"],
             '---\ntitle: "Judul"\ncreated: 2026-11-30 13:58\ntags: [x]\n'
             'source: "Judul #x\\n- a\\n  - b\\n\\n\\nCatatan: y"\n---\n\n'
             "# Judul\n\n- a\n  - b\n\n\nCatatan: y\n",
         )
 
-    def test_plain_notes_are_identical_with_or_without_branches(self):
+    def test_plain_notes_keep_body_unchanged(self):
         for text in self.PLAIN:
             with self.subTest(text=text):
-                self.assertEqual(render_note(text, TS, DEFAULT_BRANCHES), render_note(text, TS))
-                self.assertFalse(parse_branches(text, DEFAULT_BRANCHES)["mindmap"])
-
-    def test_two_arguments_stay_plain(self):
-        self.assertTrue(render_note("A\nt: x", TS)["markdown"].endswith("# A\n\nt: x\n"))
-        self.assertEqual(render_note("A\nt: x", TS, []), render_note("A\nt: x", TS))
-
-    def test_result_keys_are_unchanged(self):
-        note = render_note("A #y\nt: x", TS, DEFAULT_BRANCHES)
-        self.assertEqual(set(note), {"name", "markdown", "title", "tags"})
-        self.assertEqual(note["name"], "2026-11-30-1358-a.md")
-
-
-class TreeTest(unittest.TestCase):
-    EXAMPLE = (
-        "Aplikasi kebiasaan harian\n"
-        "t: konsisten 30 hari\n"
-        "l: tentukan 3 kebiasaan\n"
-        "  pilih tempat catat\n"
-        "?: pengingat atau tidak?"
-    )
-
-    def test_design_example_markdown(self):
-        self.assertEqual(
-            body(self.EXAMPLE),
-            "# Aplikasi kebiasaan harian\n\n"
-            "## Tujuan\n\n- konsisten 30 hari\n\n"
-            "## Langkah\n\n- tentukan 3 kebiasaan\n  - pilih tempat catat\n\n"
-            "## Pertanyaan terbuka\n\n- pengingat atau tidak?\n",
-        )
-
-    def test_exact_tree(self):
-        self.assertEqual(
-            parse_branches("Ide #x\nl: a\n  b", DEFAULT_BRANCHES),
-            {
-                "idea": "Ide",
-                "mindmap": True,
-                "sections": [{"code": "l", "name": "Langkah", "nodes": [node("a", node("b"))]}],
-            },
-        )
-
-    def test_three_levels(self):
-        self.assertIn("- a\n  - b\n    - c\n      - d\n", body("A\nt: a\n  b\n    c\n      d"))
+                self.assertFalse(parse_branches(text)["mindmap"])
+                rest = text.split("\n", 1)[1] if "\n" in text else ""
+                expected = f"# {text.splitlines()[0]}\n" + (f"\n{rest.strip()}\n" if rest.strip() else "")
+                self.assertEqual(body(text), expected)
 
     def test_plain_tree_still_has_sections(self):
-        tree = parse_branches("#x\n- a\n  - b", DEFAULT_BRANCHES)
+        tree = parse_branches("#x\n- a\n  - b")
         self.assertEqual(tree["idea"], "Tanpa judul")
         self.assertFalse(tree["mindmap"])
-        self.assertEqual(
-            tree["sections"],
-            [{"code": None, "name": "Lain-lain", "nodes": [node("a", node("b"))]}],
-        )
-
-    def test_list_markers_are_not_doubled(self):
-        self.assertEqual(
-            sections("A\nt: - a\n  - b\n  * l: c\n  + d\n- t: e\n-5 derajat"),
-            {
-                "Tujuan": [node("a", node("b"), node("c"), node("d"))],
-                "Lain-lain": [node("t: e"), node("-5 derajat")],
-            },
-        )
-
-    def test_tags_stay_in_branches_and_in_frontmatter(self):
-        note = render_note("A #a\nt: x #b\n#c\nl:#d", TS, DEFAULT_BRANCHES)
-        self.assertEqual(note["tags"], ["a", "b", "c"])
-        self.assertIn("- x #b\n", note["markdown"])
-        self.assertIn("- #d\n", note["markdown"])
-        self.assertIn("## Lain-lain\n\n- #c\n", note["markdown"])
-
-    def test_only_empty_coded_lines_give_title_only(self):
-        self.assertEqual(body("A\nt:"), "# A\n")
-
-    def test_crlf(self):
-        self.assertEqual(body("A\r\nt: x\r\n  y\r\n"), "# A\n\n## Tujuan\n\n- x\n  - y\n")
-
-    def test_branches_argument_is_not_mutated(self):
-        branches = [("t", "Tujuan"), ("T", "Dua")]
-        parse_branches("A\nt: x", branches)
-        self.assertEqual(branches, [("t", "Tujuan"), ("T", "Dua")])
+        self.assertEqual(tree["sections"], [{"name": "Lain-lain", "nodes": [node("a", node("b"))]}])
 
 
 class RenderNoteTest(unittest.TestCase):
@@ -326,8 +229,7 @@ class RenderNoteTest(unittest.TestCase):
         self.assertEqual(render_note("A #ai-tool #ai", TS)["tags"], ["ai", "ai-tool"])
 
     def test_trailing_hyphen_not_part_of_tag(self):
-        note = render_note("A #ai- b", TS)
-        self.assertEqual(note["tags"], ["ai"])
+        self.assertEqual(render_note("A #ai- b", TS)["tags"], ["ai"])
 
     def test_crlf_input(self):
         md = render_note("Judul\r\n- a\r\n- b", TS)["markdown"]
@@ -360,100 +262,6 @@ class UniqueNameTest(unittest.TestCase):
         self.assertEqual(unique_name("a.md", {"a.md", "a-2.md"}), "a-3.md")
 
 
-class HeadingBranchesTest(unittest.TestCase):
-    EXAMPLE = (
-        "Rencana blog\n"
-        "## Masalah\n"
-        "pembaca sepi\n"
-        "## Solusi\n"
-        "tulis rutin\n"
-        "  tiap Senin\n"
-        "## Pertanyaan\n"
-        "topik apa dulu"
-    )
-
-    def test_markdown_exact(self):
-        self.assertEqual(
-            body(self.EXAMPLE),
-            "# Rencana blog\n\n"
-            "## Masalah\n\n- pembaca sepi\n\n"
-            "## Solusi\n\n- tulis rutin\n  - tiap Senin\n\n"
-            "## Pertanyaan\n\n- topik apa dulu\n",
-        )
-
-    def test_is_mindmap_without_codes(self):
-        self.assertTrue(parse_branches(self.EXAMPLE, DEFAULT_BRANCHES)["mindmap"])
-
-    def test_heading_section_has_no_code(self):
-        tree = parse_branches(self.EXAMPLE, DEFAULT_BRANCHES)
-        self.assertEqual([s["code"] for s in tree["sections"]], [None, None, None])
-
-    def test_lines_before_first_heading_go_to_other(self):
-        self.assertEqual(
-            sections("Ide\nawal\n  anak\n## A\nx"),
-            {"A": [node("x")], "Lain-lain": [node("awal", node("anak"))]},
-        )
-
-    def test_global_codes_are_plain_text(self):
-        self.assertEqual(
-            sections("Ide\nt: tujuan\n## A\nl: langkah"),
-            {"A": [node("l: langkah")], "Lain-lain": [node("t: tujuan")]},
-        )
-
-    def test_list_markers_are_dropped(self):
-        self.assertEqual(sections("Ide\n## A\n- satu\n  * dua"), {"A": [node("satu", node("dua"))]})
-
-    def test_not_markers(self):
-        for line in ("### A", "#tag", "##", "##   ", "  ## A", "##A"):
-            with self.subTest(line=line):
-                self.assertFalse(parse_branches(f"Ide\n{line}\nx", DEFAULT_BRANCHES)["mindmap"])
-
-    def test_single_space_indent_still_marks(self):
-        self.assertEqual(sections("Ide\n ## A\nx"), {"A": [node("x")]})
-
-    def test_name_is_stripped(self):
-        self.assertEqual(sections("Ide\n##   A b  \nx"), {"A b": [node("x")]})
-
-    def test_duplicate_names_merge_case_insensitively(self):
-        self.assertEqual(
-            sections("Ide\n## A\nx\n## B\ny\n## a\nz"),
-            {"A": [node("x"), node("z")], "B": [node("y")]},
-        )
-        names = [s["name"] for s in parse_branches("Ide\n## A\nx\n## B\ny\n## a\nz", DEFAULT_BRANCHES)["sections"]]
-        self.assertEqual(names, ["A", "B"])
-
-    def test_empty_heading_is_not_rendered(self):
-        self.assertEqual(sections("Ide\n## Kosong\n## A\nx"), {"A": [node("x")]})
-
-    def test_other_comes_last(self):
-        names = [s["name"] for s in parse_branches("Ide\nawal\n## A\nx", DEFAULT_BRANCHES)["sections"]]
-        self.assertEqual(names, ["A", "Lain-lain"])
-
-    def test_heading_named_other_merges_with_other(self):
-        self.assertEqual(sections("Ide\nawal\n## Lain-lain\nx"), {"Lain-lain": [node("awal"), node("x")]})
-
-    def test_tags_in_heading_are_collected(self):
-        note = render_note("Ide\n## A #riset\nx", TS, DEFAULT_BRANCHES)
-        self.assertEqual(note["tags"], ["riset"])
-        self.assertIn("## A #riset\n", note["markdown"])
-
-    def test_crlf(self):
-        self.assertEqual(sections("Ide\r\n## A\r\nx"), {"A": [node("x")]})
-
-    def test_without_branches_stays_plain(self):
-        self.assertEqual(body("Ide\n## A\nx", None), "# Ide\n\n## A\nx\n")
-
-    def test_independent_of_branch_list(self):
-        self.assertEqual(body(self.EXAMPLE), body(self.EXAMPLE, [("x", "Lain")]))
-
-    def test_headings_without_content_stay_plain(self):
-        self.assertFalse(parse_branches("Ide\n## A\n\n## B", DEFAULT_BRANCHES)["mindmap"])
-        self.assertEqual(body("Ide\n## A\n\n## B"), "# Ide\n\n## A\n\n## B\n")
-
-    def test_heading_in_title_line_is_not_a_marker(self):
-        self.assertFalse(parse_branches("## Judul\nx", DEFAULT_BRANCHES)["mindmap"])
-
-
 class SourceTest(unittest.TestCase):
     def front(self, markdown):
         return markdown.split("\n---\n", 1)[0].split("\n")
@@ -470,15 +278,15 @@ class SourceTest(unittest.TestCase):
 
     def test_source_roundtrips_for_plain_and_mindmap_notes(self):
         cases = (
-            ("Judul #x\n- a\n  - b\n\n\nCatatan: y", None),
-            ("Aplikasi\nt: konsisten\nl: a\n  b #tag\n?: kapan?\nbebas", DEFAULT_BRANCHES),
-            ('Dia bilang "halo" 🎉\r\nt: x: y\r\n  https://x.id\r\n', DEFAULT_BRANCHES),
+            "Judul #x\n- a\n  - b\n\n\nCatatan: y",
+            "Aplikasi\n## Tujuan\nkonsisten\n## Langkah\na\n  b #tag\nbebas",
+            'Dia bilang "halo" 🎉\r\n## X\r\nx: y\r\n  https://x.id\r\n',
         )
-        for text, branches in cases:
+        for text in cases:
             with self.subTest(text=text):
-                markdown = render_note(text, TS, branches)["markdown"]
+                markdown = render_note(text, TS)["markdown"]
                 meta = read_meta(markdown)
-                self.assertEqual(render_note(meta["source"], meta["created"], branches)["markdown"], markdown)
+                self.assertEqual(render_note(meta["source"], meta["created"])["markdown"], markdown)
 
     def test_source_escapes_line_separators(self):
         text = "A B C\u0085D\nE"
@@ -498,8 +306,8 @@ class SourceTest(unittest.TestCase):
         self.assertEqual(markdown.splitlines()[:5], self.front(markdown))
 
     def test_read_meta_returns_created_and_source(self):
-        markdown = render_note("Ide\nt: x", TS, DEFAULT_BRANCHES)["markdown"]
-        self.assertEqual(read_meta(markdown), {"created": "2026-11-30T13:58", "source": "Ide\nt: x"})
+        markdown = render_note("Ide\n## T\nx", TS)["markdown"]
+        self.assertEqual(read_meta(markdown), {"created": "2026-11-30T13:58", "source": "Ide\n## T\nx"})
 
     def test_read_meta_none_for_old_format_note(self):
         old = '---\ntitle: "A"\ncreated: 2026-11-30 13:58\ntags: []\n---\n\n# A\n'
@@ -523,7 +331,7 @@ class SourceTest(unittest.TestCase):
         self.assertIsNone(read_meta('---\ncreated: 2026-11-30 13:58\nsource: "A"\n'))
 
     def test_read_meta_accepts_crlf_file(self):
-        markdown = render_note("Ide\nl: a\n  b", TS, DEFAULT_BRANCHES)["markdown"]
+        markdown = render_note("Ide\n## T\na\n  b", TS)["markdown"]
         self.assertEqual(read_meta(markdown.replace("\n", "\r\n")), read_meta(markdown))
 
 

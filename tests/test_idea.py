@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import idea
-from ideavault.core import DEFAULT_BRANCHES, render_note
+from ideavault.core import render_note
 
 TS = "2026-11-30T13:58"
 
@@ -28,48 +28,6 @@ class TempDirTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def write_branches(self, content, encoding="utf-8"):
-        (self.root / "cabang.txt").write_text(content, encoding=encoding)
-
-
-class LoadBranchesTest(TempDirTest):
-    def test_missing_file_uses_defaults(self):
-        self.assertEqual(idea.load_branches(self.root), (list(DEFAULT_BRANCHES), []))
-
-    def test_file_is_used_and_bom_is_accepted(self):
-        self.write_branches("b: Biaya\n", encoding="utf-8-sig")
-        self.assertEqual(idea.load_branches(self.root), ([("b", "Biaya")], []))
-
-    def test_empty_file_aborts(self):
-        for content in ("", "  \n\n"):
-            with self.subTest(content=content):
-                self.write_branches(content)
-                with self.assertRaisesRegex(idea.BranchFileError, "kosong"):
-                    idea.load_branches(self.root)
-
-    def test_all_lines_broken_aborts_with_every_reason(self):
-        self.write_branches("rusak\nx:\n")
-        with self.assertRaises(idea.BranchFileError) as caught:
-            idea.load_branches(self.root)
-        self.assertIn("baris 1", str(caught.exception))
-        self.assertIn("baris 2", str(caught.exception))
-
-    def test_partly_broken_keeps_valid_lines(self):
-        self.write_branches("rusak\nt: Tujuan\nt: Lagi\n")
-        branches, warnings = idea.load_branches(self.root)
-        self.assertEqual(branches, [("t", "Tujuan")])
-        self.assertEqual(len(warnings), 2)
-
-    def test_not_utf8_aborts(self):
-        (self.root / "cabang.txt").write_bytes(b"t: \xff\n")
-        with self.assertRaises(idea.BranchFileError):
-            idea.load_branches(self.root)
-
-    def test_directory_instead_of_file_aborts(self):
-        (self.root / "cabang.txt").mkdir()
-        with self.assertRaises(idea.BranchFileError):
-            idea.load_branches(self.root)
-
 
 class ConvertTest(TempDirTest):
     def write_inbox(self, text):
@@ -86,46 +44,22 @@ class ConvertTest(TempDirTest):
         (path,) = idea.OUT.glob("*.md")
         return path.read_text(encoding="utf-8")
 
-    def test_default_branches_build_a_mind_map(self):
-        self.write_inbox("Ide\nt: x")
-        self.run_convert()
-        self.assertIn("## Tujuan\n\n- x\n", self.only_note())
-
-    def test_custom_branches_are_used(self):
-        self.write_branches("b: Biaya\n")
-        self.write_inbox("Ide\nb: murah")
-        self.run_convert()
-        self.assertIn("## Biaya\n\n- murah\n", self.only_note())
-
-    def test_abort_keeps_inbox_and_creates_nothing(self):
-        self.write_branches("")
-        self.write_inbox("Ide\nt: x")
-        before = idea.INBOX.read_bytes()
-        with self.assertRaises(SystemExit) as caught:
-            self.run_convert()
-        self.assertIn("cabang.txt", str(caught.exception.code))
-        self.assertEqual(idea.INBOX.read_bytes(), before)
-        self.assertFalse(idea.OUT.exists())
-
-    def test_warnings_go_to_stderr(self):
-        self.write_branches("rusak\nt: Tujuan\n")
-        self.write_inbox("Ide\nt: x")
+    def test_heading_lines_build_a_mind_map(self):
+        self.write_inbox("Ide\n## Tujuan\nx")
         out, err = self.run_convert()
-        self.assertIn("cabang.txt baris 1", err)
-        self.assertNotIn("cabang.txt", out)
+        self.assertIn("## Tujuan\n\n- x\n", self.only_note())
+        self.assertEqual(err, "")
         self.assertEqual(idea.INBOX.read_text(encoding="utf-8"), "")
 
-    def test_empty_inbox_ignores_broken_branch_file(self):
-        self.write_branches("")
+    def test_codes_and_cabang_txt_are_ignored(self):
+        (self.root / "cabang.txt").write_text("b: Biaya\n", encoding="utf-8")
+        self.write_inbox("Ide\nb: murah\nt: x")
+        self.run_convert()
+        self.assertTrue(self.only_note().endswith("# Ide\n\nb: murah\nt: x\n"))
+
+    def test_empty_inbox(self):
         out, _ = self.run_convert()
         self.assertIn("Inbox kosong.", out)
-
-    def test_add_and_list_never_read_branch_file(self):
-        self.write_branches("")
-        with contextlib.redirect_stdout(io.StringIO()):
-            idea.add("Ide\nt: x")
-            idea.list_inbox()
-        self.assertEqual(len(idea.load()), 1)
 
 
 
@@ -269,8 +203,8 @@ class RunEditorTest(unittest.TestCase):
 
 
 class NoteFilesTest(TempDirTest):
-    def write_note(self, text, branches=DEFAULT_BRANCHES, name=None, ts=TS):
-        note = render_note(text, ts, branches)
+    def write_note(self, text, name=None, ts=TS):
+        note = render_note(text, ts)
         idea.OUT.mkdir(parents=True, exist_ok=True)
         path = idea.OUT / (name or note["name"])
         path.write_bytes(note["markdown"].encode("utf-8"))
@@ -350,7 +284,7 @@ class EditInboxTest(TempDirTest):
 
 
 class EditNoteTest(NoteFilesTest):
-    TEXT = "Aplikasi kebiasaan\nt: konsisten 30 hari\nl: tentukan 3 kebiasaan"
+    TEXT = "Aplikasi kebiasaan\n## Tujuan\nkonsisten 30 hari\n## Langkah\ntentukan 3 kebiasaan"
 
     def setUp(self):
         super().setUp()
@@ -369,29 +303,34 @@ class EditNoteTest(NoteFilesTest):
         self.assertEqual(seen, [self.TEXT])
 
     def test_edit_note_rerenders_with_original_created(self):
-        new = self.TEXT + "\n?: kapan mulai?"
+        new = self.TEXT + "\n## Pertanyaan\nkapan mulai?"
         self.assertTrue(self.edit_note(new))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), render_note(new, TS, DEFAULT_BRANCHES)["markdown"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), render_note(new, TS)["markdown"])
         self.assertIn("created: 2026-11-30 13:58\n", self.path.read_text(encoding="utf-8"))
 
     def test_edit_note_keeps_file_name_when_title_changes(self):
-        self.assertTrue(self.edit_note("Judul lain sama sekali\nt: x"))
+        self.assertTrue(self.edit_note("Judul lain sama sekali\n## T\nx"))
         self.assertEqual(sorted(p.name for p in idea.OUT.iterdir()), [self.path.name])
         self.assertIn("# Judul lain sama sekali\n", self.path.read_text(encoding="utf-8"))
 
     def test_edit_note_rebuilds_mind_map_sections(self):
-        self.write_branches("b: Biaya\nt: Tujuan\n")
-        self.assertTrue(self.edit_note("Aplikasi kebiasaan\nb: gratis\nt: konsisten", confirm=lambda m: True))
+        self.assertTrue(self.edit_note("Aplikasi kebiasaan\n## Biaya\ngratis\n## Tujuan\nkonsisten\n  tiap hari"))
         body = self.path.read_text(encoding="utf-8").split("---\n\n", 1)[1]
-        self.assertEqual(body, "# Aplikasi kebiasaan\n\n## Biaya\n\n- gratis\n\n## Tujuan\n\n- konsisten\n")
+        self.assertEqual(body, "# Aplikasi kebiasaan\n\n## Biaya\n\n- gratis\n\n## Tujuan\n\n- konsisten\n  - tiap hari\n")
 
-    def test_edit_heading_note_ignores_cabang_txt_change(self):
-        text = "Rencana kebiasaan\n## Masalah\nlupa\n## Solusi\npengingat"
-        self.path.write_text(render_note(text, TS, DEFAULT_BRANCHES)["markdown"], encoding="utf-8", newline="\n")
-        self.write_branches("x: Lain\n")
-        self.assertTrue(self.edit_note(text + "\n  tiap pagi"))  # tidak bertanya "diubah manual"
-        body = self.path.read_text(encoding="utf-8").split("---\n\n", 1)[1]
-        self.assertEqual(body, "# Rencana kebiasaan\n\n## Masalah\n\n- lupa\n\n## Solusi\n\n- pengingat\n  - tiap pagi\n")
+    def test_edit_old_coded_note_asks_because_codes_became_text(self):
+        old = (
+            '---\ntitle: "Lama"\ncreated: 2026-11-30 13:58\ntags: []\nsource: "Lama\\nt: x"\n---\n\n'
+            "# Lama\n\n## Tujuan\n\n- x\n"
+        )
+        path = idea.OUT / "2026-11-30-1358-lama.md"
+        path.write_text(old, encoding="utf-8", newline="\n")
+        asked = []
+        changed = idea.edit_note("lama", lambda s: "Lama\n## Tujuan\nx\ny", lambda m: asked.append(m) or True)
+        self.assertTrue(changed)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("t:/l:/?:", asked[0])
+        self.assertTrue(path.read_text(encoding="utf-8").endswith("# Lama\n\n## Tujuan\n\n- x\n- y\n"))
 
     def test_edit_note_without_source_raises_valueerror(self):
         old = self.write_note("Lama", name="2026-01-01-0000-lama.md")
@@ -411,7 +350,7 @@ class EditNoteTest(NoteFilesTest):
     def test_edit_note_manual_changes_ask_confirmation(self):
         self.path.write_bytes(self.before + b"\ntambahan manual\n")
         asked = []
-        self.assertTrue(self.edit_note(self.TEXT + "\nl: baru", confirm=lambda m: asked.append(m) or True))
+        self.assertTrue(self.edit_note(self.TEXT + "\nbaru", confirm=lambda m: asked.append(m) or True))
         self.assertEqual(len(asked), 1)
         self.assertIn(self.path.name, asked[0])
         self.assertNotIn("tambahan manual", self.path.read_text(encoding="utf-8"))
@@ -419,34 +358,22 @@ class EditNoteTest(NoteFilesTest):
     def test_edit_note_declined_confirmation_leaves_file(self):
         self.path.write_bytes(self.before + b"\ntambahan manual\n")
         before = self.path.read_bytes()
-        self.assertFalse(self.edit_note(self.TEXT + "\nl: baru", confirm=lambda m: False))
+        self.assertFalse(self.edit_note(self.TEXT + "\nbaru", confirm=lambda m: False))
         self.assertEqual(self.path.read_bytes(), before)
-
-    def test_edit_note_changed_branches_ask_confirmation(self):
-        self.write_branches("t: Target\n")
-        asked = []
-        self.assertTrue(self.edit_note(self.TEXT + "\nt: lagi", confirm=lambda m: asked.append(m) or True))
-        self.assertEqual(len(asked), 1)
 
     def test_edit_note_crlf_file_is_not_flagged_as_manual_change(self):
         self.path.write_bytes(self.before.replace(b"\n", b"\r\n"))
-        self.assertTrue(self.edit_note(self.TEXT + "\n?: kapan?"))
+        self.assertTrue(self.edit_note(self.TEXT + "\nkapan?"))
         self.assertNotIn(b"\r", self.path.read_bytes())
 
     def test_edit_note_bom_file_is_not_flagged_as_manual_change(self):
         self.path.write_bytes(b"\xef\xbb\xbf" + self.before)
-        self.assertTrue(self.edit_note(self.TEXT + "\n?: kapan?"))
+        self.assertTrue(self.edit_note(self.TEXT + "\nkapan?"))
 
-    def test_edit_note_broken_cabang_aborts_before_editor(self):
-        self.write_branches("rusak\n")
-        with self.assertRaises(idea.BranchFileError):
-            idea.edit_note("kebiasaan", lambda old: self.fail("editor tidak boleh dibuka"), lambda m: True)
-        self.assertEqual(self.path.read_bytes(), self.before)
-
-    def test_edit_note_branch_warnings_go_to_stderr(self):
-        self.write_branches("t: Tujuan\nl: Langkah\nrusak\n")
-        self.edit_note(self.TEXT + "\nl: lagi")
-        self.assertIn("cabang.txt baris 3", self.err.getvalue())
+    def test_edit_note_ignores_cabang_txt(self):
+        (self.root / "cabang.txt").write_text("rusak\n", encoding="utf-8")
+        self.assertTrue(self.edit_note(self.TEXT + "\nlagi"))
+        self.assertEqual(self.err.getvalue(), "")
 
 
 class ListNotesTest(NoteFilesTest):
@@ -493,12 +420,12 @@ class MainEditTest(NoteFilesTest):
         self.assertEqual(self.run_main("edit", "1")[:2], (0, "Tidak ada perubahan.\n"))
 
     def test_edit_note_and_confirmation_answers(self):
-        path = self.write_note("Ide\nt: x")
+        path = self.write_note("Ide\n## T\nx")
         updated = f"Catatan {path.name} diperbarui.\n"
-        self.assertEqual(self.run_main("edit", "ide", edited="Ide\nt: y")[:2], (0, updated))
+        self.assertEqual(self.run_main("edit", "ide", edited="Ide\n## T\ny")[:2], (0, updated))
         path.write_text(path.read_text(encoding="utf-8") + "manual\n", encoding="utf-8")
-        self.assertEqual(self.run_main("edit", "ide", edited="Ide\nt: z", answer="")[:2], (0, "Tidak ada perubahan.\n"))
-        self.assertEqual(self.run_main("edit", "ide", edited="Ide\nt: z", answer="Ya")[:2], (0, updated))
+        self.assertEqual(self.run_main("edit", "ide", edited="Ide\n## T\nz", answer="")[:2], (0, "Tidak ada perubahan.\n"))
+        self.assertEqual(self.run_main("edit", "ide", edited="Ide\n## T\nz", answer="Ya")[:2], (0, updated))
 
     def test_edit_errors_exit_with_message(self):
         code, _, _ = self.run_main("edit", "tidak-ada")
@@ -506,9 +433,6 @@ class MainEditTest(NoteFilesTest):
         self.write_note("Lama", name="2026-01-01-0000-lama.md").write_text("# Lama\n", encoding="utf-8")
         code, _, _ = self.run_main("edit", "lama")
         self.assertIn("langsung di berkas", str(code))
-        self.write_branches("rusak\n")
-        code, _, _ = self.run_main("edit", "lama")
-        self.assertIn("cabang.txt", str(code))
 
     def test_list_md(self):
         self.write_note("x", name="2026-11-30-1358-a.md")

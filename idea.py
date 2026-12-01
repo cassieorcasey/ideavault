@@ -11,7 +11,6 @@ Pakai:
 
 Folder data: env IDEA_DIR, default ~/ideas
     inbox.jsonl   catatan mentah (satu ide per baris)
-    cabang.txt    opsional: cabang mind map, satu "kode: Nama" per baris
     md/           hasil markdown
 
 Editor: env VISUAL, lalu EDITOR; bila kosong notepad (Windows) atau nano.
@@ -29,14 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Mapping
 
-from ideavault.core import (
-    DEFAULT_BRANCHES,
-    Branch,
-    parse_branch_list,
-    read_meta,
-    render_note,
-    unique_name,
-)
+from ideavault.core import read_meta, render_note, unique_name
 
 ROOT = Path(os.environ.get("IDEA_DIR", Path.home() / "ideas"))
 INBOX = ROOT / "inbox.jsonl"
@@ -59,43 +51,16 @@ def load() -> list[dict]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
-class BranchFileError(Exception):
-    """cabang.txt ada tetapi tidak bisa dipakai."""
-
-
-def load_branches(root: Path) -> tuple[list[Branch], list[str]]:
-    """(cabang, peringatan) dari root/cabang.txt; cabang bawaan bila file tidak ada."""
-    try:
-        content = (root / "cabang.txt").read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return list(DEFAULT_BRANCHES), []
-    except (OSError, UnicodeError) as error:
-        raise BranchFileError(f"cabang.txt tidak bisa dibaca: {error}") from error
-    branches, warnings = parse_branch_list(content)
-    warnings = [f"cabang.txt {w}" for w in warnings]
-    if not branches:
-        reasons = warnings or ["cabang.txt kosong."]
-        raise BranchFileError("\n".join(reasons + ["Tidak ada cabang yang sah di cabang.txt."]))
-    return branches, warnings
-
-
 def convert() -> None:
     entries = load()
     if not entries:
         print("Inbox kosong.")
         return
-    # dimuat sebelum menulis apa pun: convert mengosongkan inbox dan tidak bisa dibatalkan
-    try:
-        branches, warnings = load_branches(ROOT)
-    except BranchFileError as error:
-        sys.exit(f"{error}\nBatal, inbox tidak diubah. Perbaiki atau hapus {ROOT / 'cabang.txt'}.")
-    for warning in warnings:
-        print(f"Peringatan: {warning}", file=sys.stderr)
     OUT.mkdir(parents=True, exist_ok=True)
     # nama yang sudah ada di folder, ditambah yang dipakai di proses ini: tidak pernah menimpa
     taken = {p.name for p in OUT.glob("*.md")}
     for entry in entries:
-        note = render_note(entry["text"], entry["ts"], branches)
+        note = render_note(entry["text"], entry["ts"])
         name = unique_name(note["name"], taken)
         taken.add(name)
         path = OUT / name
@@ -236,10 +201,6 @@ def edit_inbox(number: int, edit: Callable[[str], str]) -> bool:
 
 def edit_note(query: str, edit: Callable[[str], str], confirm: Callable[[str], bool]) -> bool:
     """Edit teks asli catatan lalu render ulang ke berkas yang sama. False bila tidak ada perubahan."""
-    # cabang dimuat sebelum editor dibuka: cabang.txt rusak tidak menyia-nyiakan suntingan
-    branches, warnings = load_branches(ROOT)
-    for warning in warnings:
-        print(f"Peringatan: {warning}", file=sys.stderr)
     path = resolve_note(query)
     current = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
     meta = read_meta(current)
@@ -251,14 +212,15 @@ def edit_note(query: str, edit: Callable[[str], str], confirm: Callable[[str], b
     text = _clean(edit(meta["source"]))
     if not text or text == _clean(meta["source"]):
         return False
-    if current != render_note(meta["source"], meta["created"], branches)["markdown"]:
+    if current != render_note(meta["source"], meta["created"])["markdown"]:
         message = (
             f"Isi {path.name} berbeda dari hasil render teks aslinya "
-            "(diubah manual atau cabang.txt berubah); perubahan itu akan hilang. Timpa?"
+            "(diubah manual, atau catatan lama berkode t:/l:/?: yang kini jadi teks biasa); "
+            "perubahan itu akan hilang. Timpa?"
         )
         if not confirm(message):
             return False
-    atomic_write(path, render_note(text, meta["created"], branches)["markdown"])
+    atomic_write(path, render_note(text, meta["created"])["markdown"])
     return True
 
 
@@ -299,8 +261,6 @@ def main() -> None:
             else:
                 changed = edit_note(args.target, run_editor, _ask)
                 done = f"Catatan {resolve_note(args.target).name} diperbarui." if changed else ""
-        except BranchFileError as error:
-            sys.exit(f"{error}\nBatal, tidak ada yang diubah. Perbaiki atau hapus {ROOT / 'cabang.txt'}.")
         except (LookupError, ValueError, RuntimeError) as error:
             sys.exit(str(error))
         print(done if changed else "Tidak ada perubahan.")
