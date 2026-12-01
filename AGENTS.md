@@ -7,7 +7,7 @@ ideavault is a small Python CLI that captures ideas into a JSONL inbox and conve
 ## Layout
 
 - `ideavault/core.py`: pure conversion rules (`render_note`, `read_meta`, `parse_branches`, `parse_branch_list`, `unique_name`, `slugify`, `TAG_RE`); no I/O. Also loaded in the browser by cassandra-home through Pyodide.
-- `idea.py`: thin CLI, file I/O only (including `cabang.txt`)
+- `idea.py`: thin CLI, file I/O only (including `cabang.txt`, the editor and `atomic_write` for `edit`)
 - `tests/test_core.py`, `tests/test_idea.py`: unit tests (`unittest`)
 - `README.md`: usage, conversion rules, design decisions, limitations
 
@@ -17,6 +17,8 @@ ideavault is a small Python CLI that captures ideas into a JSONL inbox and conve
 python idea.py add "your idea #tag"   # capture (or pipe text via stdin)
 python idea.py list                   # show unconverted ideas
 python idea.py convert                # inbox -> markdown files
+python idea.py list --md              # show converted notes
+python idea.py edit <n | name part>   # edit an inbox idea or a note in $VISUAL / $EDITOR
 python -m unittest discover -s tests -v   # run tests
 ```
 
@@ -28,7 +30,8 @@ No build step and no dependencies to install.
 - CLI messages, docstrings and comments are in Indonesian. The README is in English.
 - Keep capture and convert separate: `add` only appends a line to `inbox.jsonl`; formatting happens in `convert`.
 - Keep `ideavault/core.py` deterministic and free of I/O (no files, no clock).
-- Never overwrite an existing markdown file.
+- Never overwrite an existing markdown file. The one exception is `edit`, which re-renders a note from its `source` with `atomic_write` and asks before replacing a file that differs from that render. `convert` must never overwrite.
+- When trying `edit`, point `VISUAL` at a scripted editor or the one you use, and keep `IDEA_DIR` on a temporary folder.
 - When conversion rules change, update the tests and the README.
 
 ## Deploy dan dampak ke repo lain

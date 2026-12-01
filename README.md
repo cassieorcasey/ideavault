@@ -58,7 +58,17 @@ python3 idea.py add "first idea #test"
 python idea.py add "your idea #tag"   # capture (or pipe text via stdin)
 python idea.py list                   # show unconverted ideas
 python idea.py convert                # inbox -> markdown files
+python idea.py list --md              # show converted notes, newest first
+python idea.py edit 2                 # edit idea 2 in the inbox
+python idea.py edit 2026-11-30-rapat  # edit a note by (part of) its file name
 ```
+
+`edit` opens the text in your editor: `VISUAL`, then `EDITOR`, otherwise Notepad on Windows and `nano` elsewhere.
+
+- A number edits that idea in the inbox, as numbered by `list`. Anything else picks a note in `md/`: the exact file name, with or without `.md`, or a part of it that matches one note only. A year alone such as `2026` is a number, so use a part with a hyphen (`2026-11-30`).
+- A note is edited through its original text (the `source` frontmatter field) and rendered again with the current branches. Its file name and `created` time stay the same, even when the title changes.
+- Nothing is written when the editor fails, the text is empty or unchanged, or `cabang.txt` cannot be used (checked before the editor opens).
+- If the note file was changed by hand, or `cabang.txt` changed since, `edit` asks before replacing it. A file saved with Windows line endings does not count as changed.
 
 Data lives in `~/ideas` by default. Set `IDEA_DIR` to use another folder.
 
@@ -127,7 +137,8 @@ Rules:
 ## Design decisions
 
 - **Capture and convert are separate steps.** `add` only appends a line to a JSONL file, so capturing stays instant and cannot fail on formatting. All structure is applied later in `convert`.
-- **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `parse_branches()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide; the browser tool does not pass branches yet, so it converts every note as a plain note.
+- **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `read_meta()`, `parse_branches()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide, so notes downloaded from the web tool can be edited with `edit` too.
+- **`edit` is the only command that overwrites a note.** It writes to a temporary file in the same folder and then replaces the note, so a crash leaves the old file intact. `convert` never overwrites.
 
 ## Layout
 
@@ -142,7 +153,9 @@ tests/test_idea.py   unit tests for the CLI file handling
 
 - Tags must start with `#` and contain only letters, digits, underscores and hyphens. A hyphen may not end a tag: `#ai-tool` is `ai-tool`, `#ai-` is `ai`.
 - The inbox is emptied after a successful convert. There is no undo.
-- No search or edit command; edit the generated `.md` files directly.
+- No search command.
+- Notes converted before the `source` field existed cannot be edited with `edit`; edit those `.md` files directly.
+- Edits made by hand in a `.md` file are lost if you later run `edit` on it and confirm the overwrite.
 
 ## Tests
 
