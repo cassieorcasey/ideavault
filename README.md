@@ -178,7 +178,7 @@ becomes
 ## Design decisions
 
 - **Capture and convert are separate steps.** `add` only appends a line to a JSONL file, so capturing stays instant and cannot fail on formatting. All structure is applied later in `convert`.
-- **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `read_meta()`, `parse_branches()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide, so notes downloaded from the web tool can be edited with `edit` too.
+- **Rule-based conversion in a pure core.** The rules live in `ideavault/core.py` (`render_note()`, `read_meta()`, `parse_branches()`, `unique_name()`), which does no I/O and is deterministic. `idea.py` only reads and writes files. The same core runs in the browser through Pyodide, so the CLI and the web tool render notes the same way.
 - **Per-note branches live in the text, not in a declaration.** `## Name` reads like the markdown it produces, needs nothing to remember or configure, and keeps the note self-contained. When a note has markers its codes are ignored, so one note never mixes two sets of branches.
 - **`edit` is the only command that overwrites a note.** It writes to a temporary file in the same folder and then replaces the note, so a crash leaves the old file intact. `convert` never overwrites.
 
@@ -197,6 +197,7 @@ tests/test_idea.py   unit tests for the CLI file handling
 - The inbox is emptied after a successful convert. There is no undo.
 - No search command.
 - Notes converted before the `source` field existed cannot be edited with `edit`; edit those `.md` files directly.
+- Notes copied or downloaded from the web tool contain only the body, without frontmatter, so `edit` cannot open them. Edit them in the web tool instead.
 - Edits made by hand in a `.md` file are lost if you later run `edit` on it and confirm the overwrite.
 
 ## Tests
