@@ -2,6 +2,7 @@
 from .core import (
     OTHER_NAME,
     TAG_RE,
+    import_markdown,
     parse_branches,
     read_meta,
     render_note,
@@ -12,6 +13,7 @@ from .core import (
 __all__ = [
     "OTHER_NAME",
     "TAG_RE",
+    "import_markdown",
     "parse_branches",
     "read_meta",
     "render_note",

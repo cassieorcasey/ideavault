@@ -1,6 +1,7 @@
 import unittest
 
 from ideavault.core import (
+    import_markdown,
     parse_branches,
     read_meta,
     render_note,
@@ -337,3 +338,153 @@ class SourceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FenceTest(unittest.TestCase):
+    def test_heading_inside_fence_is_not_a_branch(self):
+        text = "Ide\n## A\n- satu\n```\n## B\nkode\n```\n- dua"
+        names = [s["name"] for s in parse_branches(text)["sections"]]
+        self.assertEqual(names, ["A"])
+
+    def test_fence_lines_stay_as_nodes_under_current_branch(self):
+        text = "Ide\n## A\n```\n## B\n```"
+        node_texts = [n["text"] for n in parse_branches(text)["sections"][0]["nodes"]]
+        self.assertIn("## B", node_texts)
+
+    def test_tilde_fence_works_too(self):
+        text = "Ide\n## A\n~~~\n## B\n~~~\n## C\n- x"
+        names = [s["name"] for s in parse_branches(text)["sections"]]
+        self.assertEqual(names, ["A", "C"])
+
+    def test_unclosed_fence_swallows_rest(self):
+        text = "Ide\n## A\n- x\n```\n## B\n- y"
+        names = [s["name"] for s in parse_branches(text)["sections"]]
+        self.assertEqual(names, ["A"])
+
+    def test_notes_without_fences_are_unchanged(self):
+        text = "Ide\n## A\n- x\n  - y\n## B\n- z"
+        self.assertEqual(body(text), "# Ide\n\n## A\n\n- x\n  - y\n\n## B\n\n- z\n")
+
+
+MOD = "2026-12-02T09:30"
+
+
+def imp(markdown, filename="catatan.md", modified=MOD, **kw):
+    return import_markdown(markdown, filename, modified, **kw)
+
+
+class ImportMarkdownTest(unittest.TestCase):
+    def test_ideavault_note_is_kept_as_is(self):
+        md = render_note("Rencana\n## Tujuan\n- naik", "2026-11-30T13:58")["markdown"]
+        out = imp(md, "apa-saja.md")
+        self.assertEqual(out["kind"], "ideavault")
+        self.assertEqual(out["markdown"], md)
+        self.assertEqual(out["name"], "2026-11-30-1358-rencana.md")
+        self.assertEqual(out["created"], "2026-11-30T13:58")
+        self.assertTrue(out["mindmap"])
+
+    def test_ideavault_note_with_crlf_is_normalized_only(self):
+        md = render_note("Rencana\n## Tujuan\n- naik", TS)["markdown"]
+        out = imp(md.replace("\n", "\r\n"))
+        self.assertEqual(out["markdown"], md)
+
+    def test_ideavault_note_with_bom_is_still_recognized(self):
+        md = render_note("Rencana\n## Tujuan\n- naik", TS)["markdown"]
+        out = imp("﻿" + md)
+        self.assertEqual(out["kind"], "ideavault")
+        self.assertEqual(out["markdown"], md)
+
+    def test_plain_markdown_becomes_editable(self):
+        out = imp("# Rencana\n\n## Tujuan\n- naik\n  - pelan\n")
+        self.assertEqual(out["kind"], "converted")
+        self.assertEqual(out["title"], "Rencana")
+        self.assertEqual(read_meta(out["markdown"])["source"], "Rencana\n\n## Tujuan\n- naik\n  - pelan")
+        self.assertTrue(out["mindmap"])
+
+    def test_foreign_frontmatter_is_dropped_and_title_used(self):
+        out = imp('---\ntitle: "Judul Lain"\naliases: [x]\n---\n## Tujuan\n- naik\n')
+        self.assertEqual(out["title"], "Judul Lain")
+        self.assertNotIn("aliases", out["markdown"])
+
+    def test_blank_line_after_frontmatter_is_ignored(self):
+        out = imp("---\ntitle: A\n---\n\n# B\nisi")
+        self.assertEqual(read_meta(out["markdown"])["source"], "B\nisi")
+
+    def test_quoted_title_with_colon(self):
+        self.assertEqual(imp('---\ntitle: "Rapat: Q1"\n---\nisi')["title"], "Rapat: Q1")
+        self.assertEqual(imp("---\ntitle: 'Rapat: Q1'\n---\nisi")["title"], "Rapat: Q1")
+        self.assertEqual(imp("---\ntitle: Rapat: Q1\n---\nisi")["title"], "Rapat: Q1")
+
+    def test_heading_wins_over_frontmatter_title(self):
+        out = imp("---\ntitle: A\n---\n# B\nisi\n")
+        self.assertEqual(out["title"], "B")
+
+    def test_heading_with_many_spaces(self):
+        out = imp("#    Ide   \nisi")
+        self.assertEqual(out["title"], "Ide")
+        self.assertEqual(read_meta(out["markdown"])["source"], "Ide   \nisi")
+
+    def test_heading_only_file_is_accepted(self):
+        out = imp("# Ide")
+        self.assertEqual((out["kind"], out["title"]), ("converted", "Ide"))
+
+    def test_first_line_double_hash_is_not_a_title_marker(self):
+        out = imp("## Tujuan\n- naik\n")
+        self.assertEqual(read_meta(out["markdown"])["source"], "## Tujuan\n- naik")
+
+    def test_created_from_filename_pattern(self):
+        out = imp("# Ide\nisi", "2026-12-01-1305-ide.md")
+        self.assertEqual(out["created"], "2026-12-01T13:05")
+        self.assertEqual(out["name"], "2026-12-01-1305-ide.md")
+
+    def test_created_falls_back_to_modified(self):
+        self.assertEqual(imp("# Ide\nisi", "ide.md")["created"], MOD)
+
+    def test_invalid_time_in_filename_falls_back(self):
+        self.assertEqual(imp("# Ide\nisi", "2026-12-01-2599-ide.md")["created"], MOD)
+        self.assertEqual(imp("# Ide\nisi", "2026-02-31-1305-ide.md")["created"], MOD)
+
+    def test_reupload_of_stripped_download_gets_same_name(self):
+        first = render_note("Ide\n## A\n- x", "2026-12-01T13:05")
+        stripped = first["markdown"].split("---\n\n", 1)[1]
+        self.assertEqual(imp(stripped, first["name"])["name"], first["name"])
+
+    def test_not_md_is_skipped(self):
+        self.assertEqual(imp("# Ide\nisi", "ide.txt"), {"kind": "skipped", "reason": "bukan .md"})
+
+    def test_extension_is_case_insensitive(self):
+        self.assertEqual(imp("# Ide\nisi", "IDE.MD")["kind"], "converted")
+
+    def test_blank_and_frontmatter_only_are_skipped(self):
+        self.assertEqual(imp("  \n\n")["reason"], "kosong")
+        self.assertEqual(imp("---\ntitle: A\n---\n")["reason"], "kosong")
+
+    def test_too_long_is_skipped_with_numbers(self):
+        out = imp("# Ide\n" + "x" * 30, max_source=20)
+        self.assertEqual(out["kind"], "skipped")
+        self.assertIn("terlalu panjang", out["reason"])
+
+    def test_bom_and_crlf(self):
+        out = imp("﻿# Ide\r\n## A\r\n- x\r\n")
+        self.assertEqual(out["title"], "Ide")
+        self.assertTrue(out["mindmap"])
+
+    def test_leading_rule_without_pair_is_content(self):
+        out = imp("---\nisi biasa\n")
+        self.assertEqual(read_meta(out["markdown"])["source"], "---\nisi biasa")
+
+    def test_unclosed_frontmatter_is_content(self):
+        out = imp("---\ntitle: A\nisi\n")
+        self.assertIn("title: A", read_meta(out["markdown"])["source"])
+
+    def test_broken_ideavault_source_falls_back_to_conversion(self):
+        md = render_note("Ide\nisi", TS)["markdown"].replace('source: "Ide\\nisi"', "source: {rusak")
+        self.assertEqual(imp(md)["kind"], "converted")
+
+    def test_ideavault_note_over_limit_is_skipped(self):
+        md = render_note("Ide\n" + "x" * 30, TS)["markdown"]
+        self.assertEqual(imp(md, max_source=20)["kind"], "skipped")
+
+    def test_tags_come_from_text_only(self):
+        out = imp("---\ntags: [a]\n---\n# Ide #b\nisi")
+        self.assertEqual(out["tags"], ["b"])

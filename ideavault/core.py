@@ -3,6 +3,7 @@
 Murni dan deterministik: tanpa I/O, tanpa jam, hanya pustaka standar (Python 3.9+).
 Dipakai CLI `idea.py` dan juga dijalankan di browser lewat Pyodide.
 """
+import datetime
 import json
 import re
 from typing import Dict, List, Optional, Set, Tuple, Union
@@ -13,6 +14,7 @@ TAG_RE = re.compile(r"(?<!\S)#(\w+(?:-\w+)*)")
 OTHER_NAME = "Lain-lain"
 HEADING_RE = re.compile(r"##\s+(\S.*)")  # cabang di badan: "## Nama"
 MARKER_RE = re.compile(r"^[-*+](?:\s+|$)")  # penanda daftar markdown di awal teks
+FENCE_RE = re.compile(r"(```|~~~)")  # awalan baris (setelah strip) yang membuka/menutup pagar kode
 
 
 def slugify(text: str) -> str:
@@ -94,6 +96,8 @@ def parse_branches(text: str) -> Dict:
     - baris sebelum "##" pertama masuk "Lain-lain" (selalu bagian terakhir)
     - baris menjorok (tab = 2 spasi) jadi anak baris sebelumnya yang lebih kiri
     - baris tanpa teks tidak jadi simpul, anaknya naik satu tingkat
+    - baris yang diawali ``` atau ~~~ membuka/menutup pagar kode; di dalam pagar
+      "## Nama" bukan cabang, melainkan simpul teks biasa
     """
     title, lines = _split(text)
 
@@ -103,11 +107,14 @@ def parse_branches(text: str) -> Dict:
     current = other
 
     stack: List[Tuple[int, List[Dict]]] = []  # (indentasi, tempat anak baris itu)
+    in_fence = False
     for line in lines:
         content = line.strip()
         if not content:
             continue
-        name = _heading(line)
+        name = None if in_fence else _heading(line)
+        if FENCE_RE.match(content):
+            in_fence = not in_fence
         if name:
             key = name.casefold()
             if key not in by_name:
@@ -192,3 +199,127 @@ def unique_name(name: str, taken: Set[str]) -> str:
     while f"{stem}-{n}.md" in taken:
         n += 1
     return f"{stem}-{n}.md"
+
+
+TITLE_LINE_RE = re.compile(r"#[ \t]+(\S.*)")  # "# Judul" (satu #), bukan "## Cabang"
+FILE_STAMP_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})-")
+
+
+def _strip_frontmatter(text: str) -> Tuple[Dict[str, str], str]:
+    """(bidang, badan). Frontmatter hanya bila baris pertama persis "---", ada baris
+    penutup "---", dan minimal satu baris "key: value" di antaranya; selain itu
+    seluruh teks adalah badan dan bidangnya kosong."""
+    lines = text.split("\n")
+    if lines[0] != "---" or "---" not in lines[1:]:
+        return {}, text
+    end = lines.index("---", 1)
+    fields: Dict[str, str] = {}
+    for line in lines[1:end]:
+        key, colon, value = line.partition(":")
+        if colon and re.fullmatch(r"[\w-]+", key.strip()):
+            fields.setdefault(key.strip(), value.strip())
+    if not fields:
+        return {}, text
+    return fields, "\n".join(lines[end + 1 :])
+
+
+def _unquote(value: str) -> str:
+    """Nilai YAML sederhana tanpa kutip: "..." lewat JSON, '...' dengan '' jadi '."""
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            loaded = json.loads(value)
+            if isinstance(loaded, str):
+                return loaded.strip()
+        except ValueError:
+            pass
+        return value[1:-1].strip()
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'").strip()
+    return value
+
+
+def _stamp_from_filename(filename: str) -> Optional[str]:
+    """YYYY-MM-DDTHH:MM dari nama berkas "YYYY-MM-DD-HHMM-...", None bila tidak valid."""
+    found = FILE_STAMP_RE.match(filename.rsplit("/", 1)[-1])
+    if not found:
+        return None
+    year, month, day, hour, minute = (int(g) for g in found.groups())
+    try:
+        datetime.datetime(year, month, day, hour, minute)
+    except ValueError:
+        return None
+    return f"{found[1]}-{found[2]}-{found[3]}T{found[4]}:{found[5]}"
+
+
+def _too_long(source: str, max_source: int) -> Optional[Dict[str, str]]:
+    if len(source) > max_source:
+        return {"kind": "skipped", "reason": f"terlalu panjang ({len(source)} > {max_source} karakter)"}
+    return None
+
+
+def import_markdown(
+    markdown: str, filename: str, modified: str, max_source: int = 5000
+) -> Dict[str, Union[str, bool, List[str]]]:
+    """Ubah satu file .md jadi catatan IdeaVault. `modified` = YYYY-MM-DDTHH:MM.
+
+    Hasil: {"kind": "ideavault" | "converted", "name", "markdown", "title", "tags",
+            "created", "mindmap"}
+        atau {"kind": "skipped", "reason": str}.
+
+    Aturan:
+    - bukan berakhiran .md (tak peka huruf) -> dilewati
+    - sudah berformat IdeaVault (read_meta berhasil) -> isi apa adanya, hanya BOM dan
+      akhir baris yang dinormalkan
+    - selain itu dikonversi: frontmatter asing dibuang (judulnya dipakai bila tidak ada
+      baris "# Judul"), teks disimpan sebagai `source` lalu dirender dengan render_note
+    - `created` dari nama berkas "YYYY-MM-DD-HHMM-..." bila valid, selain itu `modified`
+    - nama catatan selalu nama dari render_note
+    """
+    if not filename.lower().endswith(".md"):
+        return {"kind": "skipped", "reason": "bukan .md"}
+    text = _normalize(markdown)
+    if text.startswith("﻿"):
+        text = text[1:]
+
+    meta = read_meta(text)
+    if meta:
+        source, created, kind = meta["source"], meta["created"], "ideavault"
+        if not source.strip():
+            return {"kind": "skipped", "reason": "kosong"}
+        skipped = _too_long(source, max_source)
+        if skipped:
+            return skipped
+        out_markdown: Optional[str] = text
+    else:
+        fields, body = _strip_frontmatter(text)
+        lines = body.split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if not lines:
+            return {"kind": "skipped", "reason": "kosong"}
+        heading = TITLE_LINE_RE.fullmatch(lines[0])
+        if heading:
+            lines[0] = heading[1]
+        else:
+            title = _unquote(fields.get("title", ""))
+            if title:
+                lines.insert(0, title)
+        source = "\n".join(lines)
+        skipped = _too_long(source, max_source)
+        if skipped:
+            return skipped
+        created = _stamp_from_filename(filename) or modified
+        kind, out_markdown = "converted", None
+
+    rendered = render_note(source, created)
+    return {
+        "kind": kind,
+        "name": rendered["name"],
+        "markdown": out_markdown if out_markdown is not None else rendered["markdown"],
+        "title": rendered["title"],
+        "tags": rendered["tags"],
+        "created": created,
+        "mindmap": parse_branches(source)["mindmap"],
+    }

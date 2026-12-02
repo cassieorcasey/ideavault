@@ -120,6 +120,7 @@ Rules:
 - A line indented by 2 or more spaces (a tab counts as 2) is a child of the nearest line above that is indented less.
 - Blank lines are ignored, and a leading `-`, `*` or `+` list marker is dropped. A line that is only a marker adds no item; the indented lines below it move up one level.
 - Markers whose names differ only in case are merged; a marker with no lines below it adds no section.
+- A line that starts with ```` ``` ```` or `~~~` opens or closes a code fence. Inside a fence, `## Name` is ordinary text, not a marker. An unclosed fence runs to the end of the note.
 - A note with no marker, or only empty markers, stays a plain note, so nothing you typed disappears.
 
 Older versions used branch codes (`t:`, `l:`, `?:`) and a `cabang.txt` file. Both are gone: `t: x` is now ordinary text and `cabang.txt` is ignored. Notes already converted keep their files. When you `edit` one that used codes, rewrite the codes as `## Name` lines; `edit` asks before replacing the file, because the old sections would otherwise turn into plain text.
@@ -132,6 +133,20 @@ Older versions used branch codes (`t:`, `l:`, `?:`) and a `cabang.txt` file. Bot
 - The original text is kept in the `source` frontmatter field as a one-line JSON string (line endings become `\n`; the Unicode line separators U+0085, U+2028 and U+2029 are escaped). Rendering `source` again with the same `created` time gives the same file.
 - In a plain note (see Mind map notes) the remaining lines are kept as the body, unchanged. Windows line endings (`\r\n`) become `\n`.
 - File names follow `YYYY-MM-DD-HHMM-title-slug.md`. An existing file is never overwritten; `-2`, `-3`, … is appended to the whole name instead (`ide-2.md` becomes `ide-2-2.md`).
+
+## Importing markdown
+
+The web tool in cassandra-home can upload `.md` files (several files or a whole folder) into its vault. The rules live in `import_markdown(markdown, filename, modified, max_source=5000)` in `ideavault/core.py`; there is no CLI `import` command.
+
+- A file whose name does not end in `.md` (any case) is skipped with the reason `bukan .md`.
+- A file already in IdeaVault format (frontmatter with `created` and a readable `source`) is kept as is; only a leading BOM is dropped and line endings become `\n`.
+- Any other file is converted: a leading BOM is dropped, line endings become `\n`, and a foreign frontmatter is removed. A leading `---` counts as frontmatter only when a closing `---` follows and at least one `key: value` line sits between them; otherwise it is ordinary content.
+- If the first non-blank line is `# Title` (one `#`), the `# ` is dropped and that line becomes the title. Otherwise a frontmatter `title:` (quotes removed) is put in front as the title line. A first line of `## Name` is kept, so nothing is lost.
+- Blank lines at both ends are dropped. The rest is stored as `source` and rendered with `render_note`, so the note can be edited and becomes a mind map when it has `## Name` branches outside code fences.
+- `created` comes from a file name that starts with `YYYY-MM-DD-HHMM-` and is a real date and time; otherwise it is `modified`, the file's last-modified time given by the caller.
+- The note name is always the name `render_note` gives. A file downloaded from the web tool and uploaded again therefore gets its old name, and the web tool reports it as a duplicate instead of overwriting.
+- Empty files (or files that are only frontmatter) are skipped as `kosong`; a `source` longer than `max_source` characters is skipped as `terlalu panjang (N > M karakter)`.
+- Frontmatter `tags:` from other apps are ignored; tags come only from `#tag` in the text.
 
 ## Design decisions
 
@@ -154,6 +169,7 @@ tests/test_idea.py   unit tests for the CLI file handling
 - Tags must start with `#` and contain only letters, digits, underscores and hyphens. A hyphen may not end a tag: `#ai-tool` is `ai-tool`, `#ai-` is `ai`.
 - The inbox is emptied after a successful convert. There is no undo.
 - No search command.
+- No CLI `import` command; uploading `.md` files is done in the web tool. Tags in a foreign frontmatter are ignored on upload.
 - Notes converted before the `source` field existed cannot be edited with `edit`; edit those `.md` files directly.
 - Notes copied or downloaded from the web tool contain only the body, without frontmatter, so `edit` cannot open them. Edit them in the web tool instead.
 - Edits made by hand in a `.md` file are lost if you later run `edit` on it and confirm the overwrite.
