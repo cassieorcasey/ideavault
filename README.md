@@ -121,7 +121,7 @@ Rules:
 - Blank lines are ignored, and a leading `-`, `*` or `+` list marker is dropped. A line that is only a marker adds no item; the indented lines below it move up one level.
 - Markers whose names differ only in case are merged; a marker with no lines below it adds no section.
 - A line that starts with ```` ``` ```` or `~~~` opens or closes a code fence. Inside a fence, `## Name` is ordinary text, not a marker. An unclosed fence runs to the end of the note.
-- A note with no marker, or only empty markers, stays a plain note, so nothing you typed disappears.
+- Empty branches remain visible as nodes without children, even when every branch is empty. A note with no marker stays a plain note.
 
 Older versions used branch codes (`t:`, `l:`, `?:`) and a `cabang.txt` file. Both are gone: `t: x` is now ordinary text and `cabang.txt` is ignored. Notes already converted keep their files. When you `edit` one that used codes, rewrite the codes as `## Name` lines; `edit` asks before replacing the file, because the old sections would otherwise turn into plain text.
 

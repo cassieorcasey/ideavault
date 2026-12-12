@@ -88,7 +88,7 @@ def parse_branches(text: str) -> Dict:
     """Urai teks ide jadi pohon: {"idea", "mindmap", "sections"}.
 
     Tiap bagian {"name", "nodes"}, tiap simpul {"text", "children"}.
-    `mindmap` benar bila ada baris "## Nama" yang punya isi.
+    `mindmap` benar bila ada baris "## Nama", termasuk cabang kosong.
 
     Aturan:
     - baris tak menjorok (indentasi < 2) "## Nama" membuka cabang; baris sesudahnya
@@ -105,6 +105,8 @@ def parse_branches(text: str) -> Dict:
     sections: List[Dict] = [other]
     by_name: Dict[str, Dict] = {OTHER_NAME.casefold(): other}
     current = other
+    has_heading = False
+    explicit_other = False
 
     stack: List[Tuple[int, List[Dict]]] = []  # (indentasi, tempat anak baris itu)
     in_fence = False
@@ -117,6 +119,8 @@ def parse_branches(text: str) -> Dict:
             in_fence = not in_fence
         if name:
             key = name.casefold()
+            has_heading = True
+            explicit_other = explicit_other or key == OTHER_NAME.casefold()
             if key not in by_name:
                 by_name[key] = {"name": name, "nodes": []}
                 sections.insert(len(sections) - 1, by_name[key])
@@ -136,9 +140,7 @@ def parse_branches(text: str) -> Dict:
             parent = node["children"]
         stack.append((width, parent))
 
-    # tanpa "##" berisi, catatan tetap polos (badan apa adanya)
-    mindmap = any(s["nodes"] for s in sections if s is not other)
-    return {"idea": title, "mindmap": mindmap, "sections": [s for s in sections if s["nodes"]]}
+    return {"idea": title, "mindmap": has_heading, "sections": [s for s in sections if s is not other or s["nodes"] or explicit_other]}
 
 
 def _list_lines(nodes: List[Dict], depth: int = 0) -> List[str]:
@@ -179,7 +181,8 @@ def render_note(text: str, created: str) -> Dict[str, Union[str, List[str]]]:
     tree = parse_branches(text)
     if tree["mindmap"]:
         body = "\n\n".join(
-            f"## {s['name']}\n\n" + "\n".join(_list_lines(s["nodes"])) for s in tree["sections"]
+            f"## {s['name']}" + ("\n\n" + "\n".join(_list_lines(s["nodes"])) if s["nodes"] else "")
+            for s in tree["sections"]
         )
     else:
         body = "\n".join(rest).strip()

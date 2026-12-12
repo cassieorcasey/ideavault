@@ -87,8 +87,9 @@ class HeadingBranchesTest(unittest.TestCase):
         self.assertEqual(sections(text), {"A": [node("x"), node("z")], "B": [node("y")]})
         self.assertEqual([s["name"] for s in parse_branches(text)["sections"]], ["A", "B"])
 
-    def test_empty_heading_is_not_rendered(self):
-        self.assertEqual(sections("Ide\n## Kosong\n## A\nx"), {"A": [node("x")]})
+    def test_empty_heading_is_rendered(self):
+        self.assertEqual(sections("Ide\n## Kosong\n## A\nx"), {"Kosong": [], "A": [node("x")]})
+        self.assertEqual(body("Ide\n## Kosong\n## A\nx"), "# Ide\n\n## Kosong\n\n## A\n\n- x\n")
 
     def test_other_comes_last(self):
         self.assertEqual([s["name"] for s in parse_branches("Ide\nawal\n## A\nx")["sections"]], ["A", "Lain-lain"])
@@ -104,9 +105,11 @@ class HeadingBranchesTest(unittest.TestCase):
     def test_crlf(self):
         self.assertEqual(body("A\r\n## T\r\nx\r\n  y\r\n"), "# A\n\n## T\n\n- x\n  - y\n")
 
-    def test_headings_without_content_stay_plain(self):
-        self.assertFalse(parse_branches("Ide\n## A\n\n## B")["mindmap"])
-        self.assertEqual(body("Ide\n## A\n\n## B"), "# Ide\n\n## A\n\n## B\n")
+    def test_headings_without_content_form_a_mindmap(self):
+        tree = parse_branches("Ide\n## A\n\n## B")
+        self.assertTrue(tree["mindmap"])
+        self.assertEqual(tree["sections"], [{"name": "A", "nodes": []}, {"name": "B", "nodes": []}])
+        self.assertEqual(parse_branches("Ide\n## Lain-lain")["sections"], [{"name": "Lain-lain", "nodes": []}])
 
     def test_heading_in_title_line_is_not_a_marker(self):
         self.assertFalse(parse_branches("## Judul\nx")["mindmap"])
