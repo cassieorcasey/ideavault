@@ -2,6 +2,16 @@
 
 A small Python CLI that captures ideas as one-line notes and converts them into markdown files with frontmatter. Standard library only.
 
+## Voice Capture · Neuron 1.0
+
+Open [IdeaVault](https://cassieorcasey.github.io/cassandra-suite/tools/?open=ideavault). In the new idea editor, select **ID** or **EN** to change the dictation language. Indonesian is the default. The browser remembers the choice when local storage is available.
+
+- Press the microphone or **Alt+Shift+V**. Review the privacy notice and press **Mulai** on first use. Allow microphone access when prompted.
+- Speak, then press the microphone or the shortcut again to finish. **Esc** cancels the current dictation and keeps typed text. Interim words appear only in the preview.
+- Final text goes into the current draft at the caret (after a selection). Review it before saving to the inbox. If it would exceed 5,000 characters, copy the full transcript from the recovery field before closing it.
+
+Voice Capture is a [web feature](https://github.com/cassieorcasey/cassandra-suite/tree/main/src/tools). It requires HTTPS and a compatible browser. Speech recognition may send audio to the browser provider and require a network connection. IdeaVault does not store audio. Draft text is saved locally. Typing, the Python CLI and Markdown conversion work independently of dictation.
+
 ## Example
 
 ```
@@ -136,7 +146,7 @@ Older versions used branch codes (`t:`, `l:`, `?:`) and a `cabang.txt` file. Bot
 
 ## Importing markdown
 
-The web tool in cassandra-home can upload `.md` files (several files or a whole folder) into its vault. The rules live in `import_markdown(markdown, filename, modified, max_source=5000)` in `ideavault/core.py`; there is no CLI `import` command.
+The web tool in cassandra-suite can upload `.md` files (several files or a whole folder) into its vault. The rules live in `import_markdown(markdown, filename, modified, max_source=5000)` in `ideavault/core.py`; there is no CLI `import` command.
 
 - A file whose name does not end in `.md` (any case) is skipped with the reason `bukan .md`.
 - A file already in IdeaVault format (frontmatter with `created` and a readable `source`) is kept as is; only a leading BOM is dropped and line endings become `\n`.
