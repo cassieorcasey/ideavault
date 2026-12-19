@@ -2,15 +2,32 @@
 
 A small Python CLI that captures ideas as one-line notes and converts them into markdown files with frontmatter. Standard library only.
 
-## Voice Capture · Neuron 1.0
+## Voice Capture · Neuron 1.5
 
-Open [IdeaVault](https://cassieorcasey.github.io/cassandra-suite/tools/?open=ideavault). In the new idea editor, select **ID** or **EN** to change the dictation language. Indonesian is the default. The browser remembers the choice when local storage is available.
+Open [IdeaVault](https://cassieorcasey.github.io/cassandra-shell/tools/?open=ideavault). In the new idea editor, select **ID** or **EN** to change the dictation language and access voice settings. Indonesian is the default. The browser remembers the language when local storage is available.
 
 - Press the microphone or **Alt+Shift+V**. Review the privacy notice and press **Mulai** on first use. Allow microphone access when prompted.
 - Speak, then press the microphone or the shortcut again to finish. **Esc** cancels the current dictation and keeps typed text. Interim words appear only in the preview.
 - Final text goes into the current draft at the caret (after a selection). Review it before saving to the inbox. If it would exceed 5,000 characters, copy the full transcript from the recovery field before closing it.
 
-Voice Capture is a [web feature](https://github.com/cassieorcasey/cassandra-suite/tree/main/src/tools). It requires HTTPS and a compatible browser. Speech recognition may send audio to the browser provider and require a network connection. IdeaVault does not store audio. Draft text is saved locally. Typing, the Python CLI and Markdown conversion work independently of dictation.
+### Voice-to-Structure (Phase 4)
+
+Choose **Struktur** in the dictation settings. Speak one command, followed by its content, per recording. Review or edit the resulting transcript and select **Terapkan** to append the structured line to the draft. Select **Sisipkan teks** to insert it as ordinary text instead. Commands are never interpreted in ordinary dictation mode.
+
+| Indonesian | English | Result |
+| --- | --- | --- |
+| `judul Project` | `title Project` | `Project` (empty draft only) |
+| `cabang Research` | `branch Research` | `## Research` |
+| `poin Prototype` | `point Prototype` | `- Prototype` |
+| `subpoin Samples` | `subpoint Samples` | `  - Samples` |
+
+A title must precede branches, a branch must precede points, and a top-level point must precede subpoints. The editor preserves existing text, refuses to add structure inside open code fences, and enforces the same 5,000-character draft limit.
+
+### Local Whisper (Phase 5, experimental)
+
+Choose **Whisper lokal** instead of **Peramban** for on-device transcription with [Whisper Tiny](https://huggingface.co/Xenova/whisper-tiny) through Transformers.js and WebAssembly. The first run downloads the runtime and quantized multilingual model (model weights alone are about 41 MB); the browser may cache them. A network connection may still be needed later for uncached assets. This is local inference, not a guaranteed offline application. Record up to 30 seconds, then wait for transcription; unlike browser recognition, local mode has no live transcript. Cancel to release the microphone and terminate the worker. No audio is uploaded, persisted, or automatically sent to another recognition service on failure.
+
+Voice Capture is a [web feature](https://github.com/cassieorcasey/cassandra-shell/tree/main/src/tools). It requires HTTPS and a compatible browser. Browser speech recognition may send audio to its provider and require a network connection. Performance and Indonesian recognition accuracy in local mode vary by device and still need real-device validation. IdeaVault does not store audio. Draft text is saved locally. Typing, the Python CLI and Markdown conversion work independently of dictation.
 
 ## Example
 
